@@ -1,0 +1,11 @@
+{
+  "format": "kebiao-import",
+  "formatVersion": 1,
+  "source": "offline-test-fixture",
+  "lessons": [
+    { "name": "示例实验_02", "day": 4, "start": 9, "end": 11, "teacher": "示例教师", "place": "B501", "weeks": "3-8周" },
+    { "name": "示例实验_02", "day": 4, "start": 9, "end": 11, "teacher": "示例教师", "place": "C301", "weeks": "9-10周" },
+    { "name": "示例选修_01", "day": 5, "start": 4, "end": 5, "teacher": "示例教师", "place": "B307", "weeks": "6,12周" },
+    { "name": "示例冲突_03", "day": 4, "start": 10, "end": 11, "teacher": "", "place": "D102", "weeks": "6周" }
+  ]
+}

@@ -1,0 +1,25 @@
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
+
+contextBridge.exposeInMainWorld("kebiaoAPI", {
+  ocrClipboard: () => ipcRenderer.invoke("ocr-clipboard"),
+  ocrFile: (filePath) => ipcRenderer.invoke("ocr-file", filePath),
+  loadData: () => ipcRenderer.invoke("data-load"),
+  saveData: (json) => ipcRenderer.invoke("data-save", json),
+  backupData: () => ipcRenderer.invoke("data-backup"),
+  readScheduleClipboard: () => ipcRenderer.invoke("read-schedule-clipboard"),
+  openSchoolWindow: () => ipcRenderer.invoke("open-school-window"),
+  openWidget: () => ipcRenderer.invoke("open-floating-widget"),
+  onSchoolResult: callback => { ipcRenderer.on("school-timetable-result", (_event, data) => callback(data)); },
+  widgetContext: context => ipcRenderer.send("widget-context", context),
+  widgetData: () => ipcRenderer.invoke("widget-data"),
+  setWidgetPin: value => ipcRenderer.invoke("set-floating-pin", value),
+  focusMain: () => ipcRenderer.invoke("focus-main-window"),
+  onWidgetRefresh: callback => { ipcRenderer.on("widget-refresh", () => callback()); },
+  getFilePath: (file) => {
+    try {
+      if (webUtils && webUtils.getPathForFile) return webUtils.getPathForFile(file);
+    } catch (e) {}
+    return file && file.path ? file.path : "";
+  },
+  isDesktop: true,
+});

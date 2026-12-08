@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "川大课表读取测试",
+  "version": "1.6.0",
+  "description": "点击后预览当前川大课表页面，并手动导出 JSON。",
+  "permissions": ["activeTab", "scripting"],
+  "action": { "default_title": "川大课表读取测试", "default_popup": "popup.html" }
+}

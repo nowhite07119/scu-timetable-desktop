@@ -1,0 +1,372 @@
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, screen } = require("electron");
+const path = require("path");
+const { pathToFileURL } = require("url");
+const fs = require("fs");
+const os = require("os");
+const { spawn } = require("child_process");
+const { createCourseStore } = require("./data-store");
+const { parsePages } = require("./ocr-layout");
+const { parseImportJson } = require("./app/import-core");
+const { isSchoolUrl, navigationUrl, TEACHING_LOGIN, TEACHING_TIMETABLE } = require("./app/school-policy");
+
+function ocrDir() {
+  return app.isPackaged
+    ? path.join(path.dirname(process.execPath), "ocr")
+    : path.join(__dirname, "ocr");
+}
+
+let win = null;
+let schoolWin = null;
+let widgetWin = null;
+let schoolGuest = null;
+let allowSchoolHttp = false;
+let schoolNavigationPending = false;
+let widgetContext = { week: 1, semester: "", times: [] };
+let courseStore = null;
+
+app.setName("KebiaoLocal");
+app.setPath("userData", path.join(app.getPath("appData"), "KebiaoLocal-Test-1.9.1"));
+
+function createWindow() {
+  if (win && !win.isDestroyed()) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    return;
+  }
+
+  win = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 1000,
+    minHeight: 620,
+    title: "我的课表",
+    backgroundColor: "#fdfbf8",
+    icon: path.join(__dirname, "app", "app.ico"),
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  Menu.setApplicationMenu(null);
+  const appFile = path.join(__dirname, "app", "index.html");
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  const allowedUrl = pathToFileURL(appFile).href;
+  win.webContents.on("will-navigate", (event, url) => {
+    if (navigationUrl(event, url) !== allowedUrl) event.preventDefault();
+  });
+  win.loadFile(appFile);
+
+  // 加载失败时给出可读提示，避免只剩白屏
+  win.webContents.on("did-fail-load", (e, code, desc) => {
+    console.error("did-fail-load", code, desc);
+  });
+
+  win.on("closed", () => { win = null; });
+}
+
+function openSchoolWindow() {
+  if (schoolWin && !schoolWin.isDestroyed()) {
+    schoolWin.show(); schoolWin.focus(); return;
+  }
+  schoolWin = new BrowserWindow({ width: 1180, height: 820, minWidth: 760, minHeight: 560,
+    title: "教务网页读取 · 我的课表", parent: win || undefined,
+    webPreferences: { preload: path.join(__dirname, "browser-preload.js"), contextIsolation: true,
+      nodeIntegration: false, sandbox: true, webviewTag: true } });
+  schoolWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  schoolWin.webContents.on("will-navigate", event => event.preventDefault());
+  schoolWin.webContents.on("will-redirect", event => event.preventDefault());
+  schoolWin.webContents.on("will-attach-webview", (event, prefs, params) => {
+    if (schoolGuest || params.src !== "about:blank" || params.partition !== "scu-kebiao") { event.preventDefault(); return; }
+    delete prefs.preload;
+    delete prefs.preloadURL;
+    Object.assign(prefs, { nodeIntegration: false, nodeIntegrationInSubFrames: false, contextIsolation: true,
+      sandbox: true, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false });
+  });
+  schoolWin.webContents.on("did-attach-webview", (_event, guest) => {
+    schoolGuest = guest;
+    const guard = (event, url) => {
+      if (isSchoolUrl(navigationUrl(event, url), allowSchoolHttp)) return;
+      event.preventDefault();
+      schoolWin?.webContents.send("school-blocked");
+    };
+    guest.on("will-navigate", guard);
+    guest.on("will-redirect", guard);
+    guest.on("will-frame-navigate", guard);
+    guest.setWindowOpenHandler(() => ({ action: "deny" }));
+    const guardRequests = (request, reply) => {
+      const document = request.resourceType === "mainFrame" || request.resourceType === "subFrame";
+      const insecure = request.url.startsWith("http:");
+      const cancel = (document || insecure) && request.url !== "about:blank" && !isSchoolUrl(request.url, allowSchoolHttp);
+      reply({ cancel });
+      if (cancel && document) schoolWin?.webContents.send("school-blocked");
+    };
+    guest.session.webRequest.onBeforeRequest(guardRequests);
+    guest.session.setPermissionRequestHandler((_web, _permission, cb) => cb(false));
+    guest.session.setPermissionCheckHandler(() => false);
+    const blockDownload = event => event.preventDefault();
+    guest.session.on("will-download", blockDownload);
+    const guestSession = guest.session;
+    guest.once("destroyed", () => {
+      guestSession.webRequest.onBeforeRequest(null);
+      guestSession.setPermissionRequestHandler(null);
+      guestSession.setPermissionCheckHandler(null);
+      guestSession.removeListener("will-download", blockDownload);
+    });
+    guest.once("destroyed", () => { if (schoolGuest === guest) schoolGuest = null; });
+  });
+  schoolWin.loadFile(path.join(__dirname, "app", "browser.html"));
+  schoolWin.on("closed", () => { schoolWin = null; schoolGuest = null; allowSchoolHttp = false; });
+}
+
+function openWidget() {
+  if (widgetWin && !widgetWin.isDestroyed()) { widgetWin.show(); widgetWin.focus(); return; }
+  const area = screen.getDisplayMatching(win?.getBounds() || screen.getPrimaryDisplay().workArea).workArea;
+  const height = Math.min(680, area.height - 48);
+  widgetWin = new BrowserWindow({ width: 420, height, x: area.x + area.width - 444, y: area.y + 24,
+    minWidth: 360, minHeight: 400, resizable: true, icon: path.join(__dirname, "app", "app.ico"),
+    title: "我的课表 · 桌面悬浮窗", alwaysOnTop: true, autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true,
+      nodeIntegration: false, sandbox: true } });
+  widgetWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  widgetWin.webContents.on("will-navigate", event => event.preventDefault());
+  widgetWin.loadFile(path.join(__dirname, "app", "widget.html"));
+  widgetWin.on("closed", () => { widgetWin = null; });
+}
+
+function focusExistingWindow() {
+  if (!win || win.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (win.isMinimized()) win.restore();
+  if (!win.isVisible()) win.show();
+  win.focus();
+}
+
+// OCR stays local; its output returns to the same import preview.
+const OCR_FILE = /\.(?:pdf|png|jpe?g|bmp|tiff?)$/i;
+let ocrBusy = false;
+async function runOcr(file) {
+  return await new Promise((resolve) => {
+    const dir = ocrDir();
+    const script = path.join(dir, "read-windows.ps1");
+    const shell = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const child = spawn(shell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-InputPath", file],
+      { cwd: dir, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+    let output = "";
+    let limited = false;
+    const timer = setTimeout(() => {
+      limited = true;
+      child.kill();
+      resolve({ ok: false, error: "识别超时，请选页数更少的 PDF 或一张清晰截图。" });
+    }, 150000);
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", data => {
+      output += data;
+      if (output.length <= 8 * 1024 * 1024) return;
+      limited = true;
+      child.kill();
+      resolve({ ok: false, error: "识别结果过大，请分开处理 PDF 页面。" });
+    });
+    child.on("error", () => { clearTimeout(timer); resolve({ ok: false, error: "无法启动 Windows 识别组件。" }); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (limited) return;
+      try {
+        if (code !== 0) throw new Error();
+        const result = JSON.parse(output.replace(/^\uFEFF/, ""));
+        if (result.ok) return resolve({ ok: true, ...parsePages(result.pages, result.omitted) });
+        const error = { language: "缺少 Windows 简体中文 OCR。请在 Windows 设置的语言选项中为简体中文安装「光学字符识别」。",
+          pdf: "打不开 PDF；请检查文件是否损坏或需要密码。" }[result.error];
+        resolve({ ok: false, error: error || "Windows 无法读取此文件，请试试原始 PDF 或清晰的 PNG/JPG 截图。" });
+      } catch (_) {
+        resolve({ ok: false, error: "Windows 没有返回可用的识别结果。" });
+      }
+    });
+  });
+}
+
+async function withOcr(task) {
+  if (ocrBusy) return { ok: false, error: "正在识别另一份课表。" };
+  ocrBusy = true;
+  try { return await task(); }
+  catch (_) { return { ok: false, error: "无法读取所选文件或剪贴板。" }; }
+  finally { ocrBusy = false; }
+}
+
+ipcMain.handle("ocr-file", (event, filePath) => {
+  if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
+  if (typeof filePath !== "string" || !path.isAbsolute(filePath) || !fs.existsSync(filePath)) {
+    return { ok: false, error: "找不到所选文件。" };
+  }
+  return withOcr(async () => {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || !OCR_FILE.test(filePath)) return { ok: false, error: "请选择 PDF、PNG、JPG、BMP 或 TIFF 文件。" };
+    if (stat.size > 50 * 1024 * 1024) return { ok: false, error: "文件超过 50 MB，请压缩或分开处理。" };
+    const unsafePath = /[^\x20-\x7e]|[=&]/.test(filePath);
+    if (!unsafePath) return runOcr(filePath);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kb-file-"));
+    const copy = path.join(dir, "input" + path.extname(filePath).toLowerCase());
+    try { fs.copyFileSync(filePath, copy); return await runOcr(copy); }
+    finally { try { fs.unlinkSync(copy); } catch (_) {} try { fs.rmdirSync(dir); } catch (_) {} }
+  });
+});
+
+ipcMain.handle("open-school-window", (event) => {
+  if (!win || event.sender !== win.webContents) return { ok: false };
+  openSchoolWindow();
+  return { ok: true };
+});
+ipcMain.handle("school-navigate", async (event, action, address) => {
+  if (event.sender !== schoolWin?.webContents || !schoolGuest || schoolGuest.isDestroyed()) return { ok: false, error: "教务网页尚未准备好。" };
+  const target = action === "login" ? TEACHING_LOGIN : action === "timetable" ? TEACHING_TIMETABLE : action === "address" ? address : null;
+  if (typeof target !== "string" || target.length > 4096 || !isSchoolUrl(target, true)) {
+    return { ok: false, error: "只允许访问川大 HTTPS 网页，或经确认后访问 zhjw.scu.edu.cn 的 HTTP 网页。" };
+  }
+  if (schoolNavigationPending) return { ok: false, error: "正在打开教务网页。" };
+  const guest = schoolGuest;
+  const owner = schoolWin;
+  const url = new URL(target);
+  schoolNavigationPending = true;
+  try {
+    if (url.protocol === "http:" && !allowSchoolHttp) {
+      const answer = await dialog.showMessageBox(owner, {
+        type: "warning",
+        title: "确认使用不加密的教务连接",
+        message: "这个教务地址使用未加密的 HTTP。密码、课表和登录会话可能被截获。",
+        detail: "本次教务窗口只为 zhjw.scu.edu.cn 放行 HTTP。建议优先使用学校提供的 HTTPS 入口；不接受风险可取消，改用已导出的 PDF。",
+        buttons: ["取消", "我了解风险，继续"],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      if (answer.response !== 1 || schoolWin !== owner || schoolGuest !== guest || guest.isDestroyed()) return { ok: false, cancelled: true };
+      allowSchoolHttp = true;
+    }
+    await guest.loadURL(url.href);
+    return { ok: true, url: guest.getURL() };
+  } catch (_) { return { ok: false, error: "教务网页打开失败。请检查网络，或改用已导出的 PDF。" }; }
+  finally { schoolNavigationPending = false; }
+});
+ipcMain.handle("open-floating-widget", (event) => {
+  if (!win || event.sender !== win.webContents) return { ok: false };
+  openWidget();
+  return { ok: true };
+});
+ipcMain.handle("set-floating-pin", (event, pinned) => {
+  if (!widgetWin || event.sender !== widgetWin.webContents || typeof pinned !== "boolean") return false;
+  widgetWin.setAlwaysOnTop(pinned, "floating");
+  return widgetWin.isAlwaysOnTop();
+});
+ipcMain.handle("focus-main-window", (event) => {
+  if (event.sender !== widgetWin?.webContents) return false;
+  focusExistingWindow();
+  return true;
+});
+ipcMain.handle("school-read-timetable", async (event) => {
+  if (event.sender !== schoolWin?.webContents || !win || !schoolGuest || schoolGuest.isDestroyed()) return { ok: false, error: "教务页尚未加载。" };
+  if (!isSchoolUrl(schoolGuest.getURL(), allowSchoolHttp)) return { ok: false, error: "请先打开川大教务课表。" };
+  try {
+    const code = fs.readFileSync(path.join(__dirname, "app", "school-reader.js"), "utf8");
+    const payload = await schoolGuest.executeJavaScriptInIsolatedWorld(1001, [{ code }]);
+    if (!win || win.isDestroyed()) return { ok: false, error: "主窗口已关闭。" };
+    if (!payload?.lessons?.length && !payload?.issues?.length) return { ok: false, error: "没读取到课程。请确认已登录并打开「本学期课表」。" };
+    if (JSON.stringify(payload).length > 2_000_000) return { ok: false, error: "读取结果超出限制。" };
+    const parsed = parseImportJson(JSON.stringify({ formatVersion: 1, lessons: payload.lessons }));
+    win.webContents.send("school-timetable-result", { lessons: parsed.lessons,
+      issues: [...new Set([...(payload.issues || []).filter(v => typeof v === "string").slice(0, 20), ...parsed.issues])].slice(0, 30) });
+    schoolWin?.hide();
+    focusExistingWindow();
+    return { ok: true, count: parsed.lessons.length };
+  } catch (_) {
+    return { ok: false, error: "读取失败，请刷新后重试。" };
+  }
+});
+ipcMain.on("widget-context", (event, context) => {
+  if (event.sender !== win?.webContents || !context || !Number.isInteger(context.week) || context.week < 1 || context.week > 52) return;
+  widgetContext = { week: context.week, semester: /^\d{4}-\d{2}-\d{2}$/.test(context.semester) ? context.semester : "",
+    times: Array.isArray(context.times) ? context.times.slice(0, 12).map(v => String(v).slice(0, 24)) : [] };
+  widgetWin?.webContents.send("widget-refresh");
+});
+ipcMain.handle("widget-data", (event) => {
+  if (event.sender !== widgetWin?.webContents || !courseStore) return null;
+  const response = courseStore.load();
+  try { return { lessons: response.ok ? JSON.parse(response.json).lessons : [], ...widgetContext }; }
+  catch (_) { return null; }
+});
+
+ipcMain.handle("ocr-clipboard", (event) => {
+  if (!win || event.sender !== win.webContents || !win.isFocused()) return { ok: false, error: "请在课表窗口内重试。" };
+  return withOcr(async () => {
+    const image = clipboard.readImage();
+    if (image.isEmpty()) return { ok: false, error: "剪贴板里没有图片。" };
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kebiao-ocr-"));
+    const file = path.join(dir, "clipboard.png");
+    try {
+      const { width, height } = image.getSize();
+      const scale = Math.min(1, 3600 / Math.max(width, height));
+      const prepared = scale === 1 ? image : image.resize({ width: Math.max(1, Math.round(width * scale)) });
+      fs.writeFileSync(file, prepared.toPNG());
+      return await runOcr(file);
+    } finally {
+      try { fs.unlinkSync(file); } catch (_) {}
+      try { fs.rmdirSync(dir); } catch (_) {}
+    }
+  });
+});
+
+/* ---------- 单实例：应用只能开一个，重复打开只会把已有窗口叫到前面 ---------- */
+const gotTheLock = app.requestSingleInstanceLock();
+
+if (!gotTheLock) {
+  // 已经有一个在跑，本进程直接退出，不再创建窗口（避免白屏、课表丢失）
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    focusExistingWindow();
+  });
+
+  app.whenReady().then(() => {
+    courseStore = createCourseStore(path.join(app.getPath("userData"), "course-data"));
+    ipcMain.handle("read-schedule-clipboard", (event) => {
+      if (!win || event.sender !== win.webContents || !win.isFocused()) {
+        return { ok: false, error: "请在课表窗口内重新点击读取。" };
+      }
+      const html = clipboard.readHTML();
+      const text = clipboard.readText();
+      if (Buffer.byteLength(html) + Buffer.byteLength(text) > 5 * 1024 * 1024) {
+        return { ok: false, error: "复制的内容过大，请只选择课表格子和表头。" };
+      }
+      return { ok: true, html, text };
+    });
+    ipcMain.handle("data-load", (event) => {
+      if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
+      return courseStore.load();
+    });
+    ipcMain.handle("data-save", (event, json) => {
+      if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
+      const result = courseStore.save(json);
+      if (result.ok) widgetWin?.webContents.send("widget-refresh");
+      return result;
+    });
+    ipcMain.handle("data-backup", (event) => {
+      if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
+      try { return courseStore.createBackup("before-replace"); }
+      catch (error) { return { ok: false, error: error.message }; }
+    });
+    createWindow();
+    app.on("activate", () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      else focusExistingWindow();
+    });
+  });
+
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+}

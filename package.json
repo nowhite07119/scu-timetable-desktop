@@ -1,0 +1,16 @@
+{
+  "name": "kebiao",
+  "version": "1.9.1",
+  "private": true,
+  "description": "Windows timetable viewer with local PDF, screenshot and SCU timetable import",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/run-tests.js && node test/extension-popup.test.js && node scripts/build-extension.js --check",
+    "build:extension": "node scripts/build-extension.js",
+    "build:portable": "node scripts/build-portable.js"
+  },
+  "devDependencies": {
+    "electron": "33.4.11"
+  }
+}

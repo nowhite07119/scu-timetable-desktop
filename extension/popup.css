@@ -1,0 +1,19 @@
+* { box-sizing: border-box; }
+body { margin: 0; width: 360px; background: #f6f8fa; color: #27313b; font: 14px/1.5 "Microsoft YaHei UI", sans-serif; }
+main { padding: 16px; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0 0 10px; }
+h1 { margin: 0; font-size: 17px; }
+#version { color: #53606d; font-size: 12px; white-space: nowrap; }
+#open-timetable { display: inline-block; color: #244f72; margin-bottom: 10px; }
+h2 { margin: 8px 0 5px; font-size: 14px; }
+button { width: 100%; min-height: 36px; border: 0; border-radius: 5px; background: #244f72; color: white; font: inherit; cursor: pointer; }
+button:disabled { opacity: .55; cursor: wait; }
+#status:not(:empty) { padding-top: 8px; }
+#status.error { color: #a12424; }
+ul { margin: 5px 0 8px; padding-left: 20px; max-height: 180px; overflow: auto; overflow-wrap: anywhere; font-size: 12px; }
+#warnings { color: #774800; max-height: 88px; }
+ul:empty { display: none; }
+#diagnostics { margin-top: 10px; color: #53606d; }
+#diagnostics summary { cursor: pointer; }
+#layout-report { display: block; width: 100%; min-height: 86px; margin: 6px 0; resize: vertical; font: 12px/1.4 monospace; }
+#copy-layout { background: transparent; border: 1px solid #aebcc7; color: #244f72; }
