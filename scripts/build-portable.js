@@ -17,13 +17,18 @@ const appName = "\u6211\u7684\u8bfe\u8868";
 const extensionName = "\u5ddd\u5927\u8bfe\u8868\u63d2\u4ef6";
 const guideName = "\u4f7f\u7528\u8bf4\u660e.txt";
 const exe = ["electron.exe", `${appName}.exe`].find(name => fs.existsSync(path.join(runtime, name)));
-if (!exe || !fs.existsSync(path.join(runtime, "LICENSE"))) throw new Error("Supply a complete Windows Electron runtime directory");
+if (!exe || !["LICENSE", "LICENSES.chromium.html"].every(name => fs.existsSync(path.join(runtime, name)))) {
+  throw new Error("Supply a complete Windows Electron runtime with LICENSE and LICENSES.chromium.html");
+}
 const program = path.join(output, appName);
 const app = path.join(program, "resources", "app");
 fs.mkdirSync(app, { recursive: true });
 for (const name of fs.readdirSync(runtime)) {
   if ([exe, "resources", "ocr"].includes(name)) continue;
   fs.cpSync(path.join(runtime, name), path.join(program, name), { recursive: true, force: false, errorOnExist: true });
+}
+for (const name of ["LICENSE", "LICENSES.chromium.html"]) {
+  fs.copyFileSync(path.join(runtime, name), path.join(program, name));
 }
 fs.copyFileSync(path.join(runtime, exe), path.join(program, `${appName}.exe`));
 const stage = (base, from, to = from) => fs.cpSync(path.join(root, from), path.join(base, to), { recursive: true });
