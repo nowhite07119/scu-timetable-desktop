@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, screen } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, screen, Tray } = require("electron");
 const path = require("path");
 const { pathToFileURL } = require("url");
 const fs = require("fs");
@@ -23,11 +23,14 @@ let allowSchoolHttp = false;
 let schoolNavigationPending = false;
 let widgetContext = { week: 1, semester: "", times: [] };
 let courseStore = null;
+let tray = null;
+let isQuitting = false;
 
 app.setName("KebiaoLocal");
+app.setAppUserModelId("com.nowhite07119.kebiao");
 app.setPath("userData", path.join(app.getPath("appData"), "KebiaoLocal-Test-1.9.1"));
 
-function createWindow() {
+function createWindow(options = {}) {
   if (win && !win.isDestroyed()) {
     if (win.isMinimized()) win.restore();
     win.show();
@@ -43,6 +46,7 @@ function createWindow() {
     title: "我的课表",
     backgroundColor: "#fdfbf8",
     icon: path.join(__dirname, "app", "app.ico"),
+    show: !options.hidden,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -66,6 +70,11 @@ function createWindow() {
     console.error("did-fail-load", code, desc);
   });
 
+  win.on("close", event => {
+    if (isQuitting) return;
+    event.preventDefault();
+    win.hide();
+  });
   win.on("closed", () => { win = null; });
 }
 
@@ -146,6 +155,31 @@ function focusExistingWindow() {
   if (win.isMinimized()) win.restore();
   if (!win.isVisible()) win.show();
   win.focus();
+}
+
+function createTray() {
+  const icon = path.join(__dirname, "app", "app.ico");
+  tray = new Tray(icon);
+  tray.setToolTip("我的课表");
+  const startup = app.getLoginItemSettings().openAtLogin;
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: "打开我的课表", click: focusExistingWindow },
+    { label: "打开桌面悬浮窗", click: () => { focusExistingWindow(); openWidget(); } },
+    { type: "separator" },
+    ...(process.platform === "win32" ? [{
+      label: "开机启动",
+      type: "checkbox",
+      checked: startup,
+      click: item => app.setLoginItemSettings({
+        openAtLogin: item.checked,
+        path: process.execPath,
+        args: ["--startup-hidden"],
+      }),
+    }] : []),
+    { type: "separator" },
+    { label: "退出", click: () => app.quit() },
+  ]));
+  tray.on("click", focusExistingWindow);
 }
 
 // OCR stays local; its output returns to the same import preview.
@@ -333,6 +367,7 @@ if (!gotTheLock) {
 
   app.whenReady().then(() => {
     courseStore = createCourseStore(path.join(app.getPath("userData"), "course-data"));
+    createTray();
     ipcMain.handle("read-schedule-clipboard", (event) => {
       if (!win || event.sender !== win.webContents || !win.isFocused()) {
         return { ok: false, error: "请在课表窗口内重新点击读取。" };
@@ -359,14 +394,30 @@ if (!gotTheLock) {
       try { return courseStore.createBackup("before-replace"); }
       catch (error) { return { ok: false, error: error.message }; }
     });
-    createWindow();
+    ipcMain.handle("data-list-backups", (event) => {
+      if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
+      return courseStore.listBackups();
+    });
+    ipcMain.handle("data-restore-backup", (event, name) => {
+      if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
+      const result = courseStore.restoreBackup(name);
+      if (result.ok) widgetWin?.webContents.send("widget-refresh");
+      return result;
+    });
+    createWindow({ hidden: process.argv.includes("--startup-hidden") });
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
       else focusExistingWindow();
     });
   });
 
+  app.on("before-quit", () => {
+    isQuitting = true;
+    tray?.destroy();
+    tray = null;
+  });
+
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") app.quit();
+    if (process.platform !== "win32" && process.platform !== "darwin") app.quit();
   });
 }

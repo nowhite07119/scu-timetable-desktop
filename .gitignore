@@ -1,4 +1,6 @@
 /node_modules/
+/.npm-cache/
+/.electron-cache/
 /dist/
 /runtime/
 /.env
@@ -8,6 +10,7 @@
 *.exe
 *.dll
 *.asar
+!LICENSE
 *.pdf
 !/examples/ocr-demo.pdf
 *.png

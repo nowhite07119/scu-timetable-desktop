@@ -1,0 +1,22 @@
+name: Bug report
+description: Report a reproducible problem without sharing personal timetable data.
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Use fictional data. Do not attach real schedules, credentials, or account screenshots.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version and Windows version
+    validations:
+      required: true

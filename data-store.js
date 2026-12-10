@@ -3,6 +3,8 @@
 const fs = require("fs");
 const path = require("path");
 
+const CURRENT_SCHEMA_VERSION = 1;
+
 function createCourseStore(directory, options = {}) {
   const maxBackups = options.maxBackups || 14;
   const dataFile = path.join(directory, "kebiao.json");
@@ -27,6 +29,21 @@ function createCourseStore(directory, options = {}) {
     for (const entry of names.slice(maxBackups)) fs.unlinkSync(path.join(backupDir, entry.name));
   }
 
+  function normalizePayload(payload) {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload) || !Array.isArray(payload.lessons)) {
+      throw new Error("课程数据格式不正确");
+    }
+    if (payload.lessons.length > 500) throw new Error("课程数量超过 500 条限制");
+    const version = payload.schemaVersion ?? payload.version ?? 0;
+    if (!Number.isInteger(version) || version < 0 || version > CURRENT_SCHEMA_VERSION) {
+      throw new Error(`不支持的数据版本：${version}`);
+    }
+    return {
+      payload: { schemaVersion: CURRENT_SCHEMA_VERSION, lessons: payload.lessons },
+      migrated: payload.schemaVersion !== CURRENT_SCHEMA_VERSION,
+    };
+  }
+
   function createBackup(label = "daily") {
     if (!fs.existsSync(dataFile)) return { ok: true, skipped: true };
     fs.mkdirSync(backupDir, { recursive: true });
@@ -43,9 +60,13 @@ function createCourseStore(directory, options = {}) {
     if (!fs.existsSync(dataFile)) return { ok: false, missing: true };
     try {
       const json = fs.readFileSync(dataFile, "utf8");
-      const payload = JSON.parse(json);
-      if (!payload || !Array.isArray(payload.lessons)) throw new Error("课程数据格式不正确");
-      return { ok: true, json };
+      const { payload, migrated } = normalizePayload(JSON.parse(json));
+      const normalized = JSON.stringify(payload, null, 2);
+      if (migrated) {
+        createBackup("schema-migration");
+        atomicWrite(dataFile, normalized);
+      }
+      return { ok: true, json: normalized, migrated };
     } catch (error) {
       return { ok: false, corrupt: true, error: error.message };
     }
@@ -58,19 +79,52 @@ function createCourseStore(directory, options = {}) {
     let payload;
     try { payload = JSON.parse(json); }
     catch (_) { return { ok: false, error: "JSON 格式错误" }; }
-    if (!payload || !Array.isArray(payload.lessons) || payload.lessons.length > 500) {
+    let normalized;
+    try { normalized = normalizePayload(payload).payload; }
+    catch (error) { return { ok: false, error: error.message }; }
+    if (normalized.lessons.length > 500) {
       return { ok: false, error: "课程数据结构不正确" };
     }
     try {
       if (fs.existsSync(dataFile)) createBackup("daily");
-      atomicWrite(dataFile, JSON.stringify(payload, null, 2));
+      atomicWrite(dataFile, JSON.stringify(normalized, null, 2));
       return { ok: true };
     } catch (error) {
       return { ok: false, error: error.message };
     }
   }
 
-  return { dataFile, backupDir, load, save, createBackup };
+  function listBackups() {
+    if (!fs.existsSync(backupDir)) return { ok: true, backups: [] };
+    const backups = fs.readdirSync(backupDir)
+      .filter(name => /^kebiao-[A-Za-z0-9-]+\.json$/.test(name))
+      .map(name => {
+        const file = path.join(backupDir, name);
+        const stat = fs.statSync(file);
+        let valid = false;
+        try { normalizePayload(JSON.parse(fs.readFileSync(file, "utf8"))); valid = true; } catch (_) {}
+        return { name, modifiedAt: stat.mtime.toISOString(), size: stat.size, valid };
+      })
+      .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+    return { ok: true, backups };
+  }
+
+  function restoreBackup(name) {
+    if (typeof name !== "string" || path.basename(name) !== name || !/^kebiao-[A-Za-z0-9-]+\.json$/.test(name)) {
+      return { ok: false, error: "备份文件名无效" };
+    }
+    const file = path.join(backupDir, name);
+    try {
+      const { payload } = normalizePayload(JSON.parse(fs.readFileSync(file, "utf8")));
+      createBackup("before-restore");
+      atomicWrite(dataFile, JSON.stringify(payload, null, 2));
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: `恢复失败：${error.message}` };
+    }
+  }
+
+  return { dataFile, backupDir, load, save, createBackup, listBackups, restoreBackup };
 }
 
-module.exports = { createCourseStore };
+module.exports = { createCourseStore, CURRENT_SCHEMA_VERSION };

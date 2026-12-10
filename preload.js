@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld("kebiaoAPI", {
   loadData: () => ipcRenderer.invoke("data-load"),
   saveData: (json) => ipcRenderer.invoke("data-save", json),
   backupData: () => ipcRenderer.invoke("data-backup"),
+  listBackups: () => ipcRenderer.invoke("data-list-backups"),
+  restoreBackup: name => ipcRenderer.invoke("data-restore-backup", name),
   readScheduleClipboard: () => ipcRenderer.invoke("read-schedule-clipboard"),
   openSchoolWindow: () => ipcRenderer.invoke("open-school-window"),
   openWidget: () => ipcRenderer.invoke("open-floating-widget"),

@@ -36,6 +36,12 @@ for (const name of ["package.json", "main.js", "preload.js", "browser-preload.js
 stage(program, "ocr");
 stage(output, "extension", extensionName);
 stage(output, guideName);
+stage(output, "启动我的课表.cmd");
+stage(output, "启动我的课表.ps1");
+stage(output, "README.md");
+stage(output, "CHANGELOG.md");
+stage(output, "LICENSE", "项目LICENSE.txt");
+stage(output, "THIRD-PARTY-NOTICES.md");
 stage(output, "test/demo-scu-layout.json", "\u79bb\u7ebf\u8bfe\u8868\u6837\u4f8b.json");
 stage(output, "examples/ocr-demo.pdf", "\u79bb\u7ebf\u8bc6\u522b\u6837\u4f8b.pdf");
 stage(output, "examples/ocr-demo.png", "\u79bb\u7ebf\u8bc6\u522b\u6837\u4f8b.png");

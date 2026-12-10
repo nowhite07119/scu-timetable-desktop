@@ -1,0 +1,29 @@
+name: Import or recognition problem
+description: Report a PDF, screenshot, text, or webpage import issue using synthetic data.
+body:
+  - type: dropdown
+    id: source
+    attributes:
+      label: Import source
+      options:
+        - PDF
+        - Screenshot
+        - Text or clipboard
+        - Teaching portal
+        - JSON
+        - DOCX or XLSX
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result and diagnostics
+      description: Use fictional course names. Do not attach real timetables, names, IDs, or login screenshots.
+    validations:
+      required: true
