@@ -40,6 +40,12 @@ const STORE_KEY = "kebiao.lessons.v1";
 let lessons = [];      // {id, day, start, end, name, place, weeks}
 let currentWeek = 1;
 let storageBlocked = false;
+let storageReady = false;
+const courseHistory = KebiaoHistory.createHistory({
+  read: () => lessons,
+  write: saveLessons,
+  accept: next => { lessons = next; },
+});
 
 async function loadLessons(){
   storageBlocked = false;
@@ -53,13 +59,11 @@ async function loadLessons(){
         try{ localStorage.setItem(STORE_KEY, JSON.stringify(lessons)); }catch(e){}
         return;
       }
-      if(disk && !disk.missing){
+      if(!disk?.missing){
         storageBlocked = true;
-        showToast("本机课表文件无法读取，已停止自动写入以保护数据：" + (disk.error || "未知错误"));
       }
     }catch(e){
       storageBlocked = true;
-      showToast("本机课表文件读取失败，已停止自动写入以保护数据。");
     }
   }
   try{
@@ -67,21 +71,21 @@ async function loadLessons(){
     const saved = raw ? JSON.parse(raw) : [];
     lessons = Array.isArray(saved) ? saved : [];
   }catch(e){ lessons = []; }
-  if(window.kebiaoAPI && window.kebiaoAPI.saveData && !storageBlocked){
+  if(window.kebiaoAPI?.saveData && !storageBlocked && lessons.length){
     if(await saveLessons()) showToast("已将旧版本地课表迁移到安全存储。");
   }
 }
-async function saveLessons(){
+async function saveLessons(next = lessons){
   if(storageBlocked){
     showToast("存储已锁定以保护无法读取的课表文件；请先恢复或备份数据。");
     return false;
   }
-  const json = JSON.stringify({ schemaVersion: 1, lessons });
+  const json = JSON.stringify({ schemaVersion: 1, lessons: next });
   if(window.kebiaoAPI && window.kebiaoAPI.saveData){
     try{
       const result = await window.kebiaoAPI.saveData(json);
       if(!result || !result.ok) throw new Error(result && result.error ? result.error : "写入失败");
-      try{ localStorage.setItem(STORE_KEY, JSON.stringify(lessons)); }catch(e){}
+      try{ localStorage.setItem(STORE_KEY, JSON.stringify(next)); }catch(e){}
       return true;
     }catch(e){
       showToast("保存失败：" + e.message);
@@ -89,13 +93,54 @@ async function saveLessons(){
     }
   }
   try{
-    localStorage.setItem(STORE_KEY, JSON.stringify(lessons));
+    localStorage.setItem(STORE_KEY, JSON.stringify(next));
     return true;
   }catch(e){
     showToast("保存失败：本地存储空间不足或不可写。请先导出课表备份。");
     return false;
   }
 }
+
+const undoButton = document.getElementById("btnUndo");
+const historyLabels = { add: "新增", edit: "编辑", delete: "删除", import: "导入" };
+
+function syncStorageControls(){
+  document.getElementById("storageWarning").hidden = !storageBlocked;
+  undoButton.disabled = !storageReady || storageBlocked || courseHistory.busy || !courseHistory.nextLabel;
+  undoButton.title = courseHistory.nextLabel ? `撤销${historyLabels[courseHistory.nextLabel] || "课表改动"}（Ctrl+Z）` : "撤销课表改动（Ctrl+Z）";
+}
+
+function openSettings(tabName = "look"){
+  const mask = document.getElementById("setMask");
+  mask.classList.add("on");
+  const tab = document.querySelector(`.set-tab[data-tab="${tabName}"]`);
+  if(tab) tab.click();
+  applyLook();
+  refreshNextLabel();
+}
+
+function canChangeCourses(){
+  if(!storageReady || courseHistory.busy) return false;
+  if(storageBlocked){ openSettings("backup"); return false; }
+  return true;
+}
+
+async function applyCourseOperation(operation){
+  syncStorageControls();
+  try{ return await operation; }
+  finally{ syncStorageControls(); }
+}
+
+async function undoCourseChange(){
+  if(undoButton.disabled) return;
+  const label = courseHistory.nextLabel;
+  if(!await applyCourseOperation(courseHistory.undo())) return;
+  render();
+  showToast(`已撤销${historyLabels[label] || "课表改动"}。`);
+}
+
+undoButton.addEventListener("click", undoCourseChange);
+document.getElementById("btnRecover").addEventListener("click", () => openSettings("backup"));
 
 let toastTimer = null;
 function showToast(message){
@@ -257,6 +302,7 @@ DAYS.forEach(d => {
 });
 
 function openEdit(lesson, day, period){
+  if(!canChangeCourses()) return;
   editingId = lesson ? lesson.id : null;
   document.getElementById("editTitle").textContent = lesson ? "编辑课程" : "添加课程";
   document.getElementById("btnDelete").style.display = lesson ? "block" : "none";
@@ -280,6 +326,7 @@ function openEdit(lesson, day, period){
 function closeEdit(){ editMask.classList.remove("on"); }
 
 document.getElementById("btnSave").addEventListener("click", async () => {
+  if(!canChangeCourses()) return;
   const name = document.getElementById("fName").value.trim();
   if(!name){ document.getElementById("fName").focus(); return; }
 
@@ -296,30 +343,15 @@ document.getElementById("btnSave").addEventListener("click", async () => {
     weeks: document.getElementById("fWeeks").value.trim(),
   };
 
-  const before = JSON.stringify(lessons);
-  if(editingId){
-    const i = lessons.findIndex(l => l.id === editingId);
-    if(i >= 0) lessons[i] = item;
-  }else{
-    lessons.push(item);
-  }
-  if(!await saveLessons()){
-    lessons = JSON.parse(before);
-    render();
-    return;
-  }
+  const next = editingId ? lessons.map(l => l.id === editingId ? item : l) : [...lessons, item];
+  if(!await applyCourseOperation(courseHistory.commit(next, editingId ? "edit" : "add"))) return;
   closeEdit(); render();
 });
 
 document.getElementById("btnDelete").addEventListener("click", async () => {
-  if(!editingId) return;
-  const before = JSON.stringify(lessons);
-  lessons = lessons.filter(l => l.id !== editingId);
-  if(!await saveLessons()){
-    lessons = JSON.parse(before);
-    render();
-    return;
-  }
+  if(!editingId || !canChangeCourses()) return;
+  const next = lessons.filter(l => l.id !== editingId);
+  if(!await applyCourseOperation(courseHistory.commit(next, "delete"))) return;
   closeEdit(); render();
 });
 
@@ -327,12 +359,7 @@ document.getElementById("btnDelete").addEventListener("click", async () => {
 const importMask = document.getElementById("importMask");
 let parsedRows = [];
 let importIssues = [];
-let importUndo = null;
 const IMPORT_BACKUP_KEY = "kebiao.import.backup.v1";
-
-function syncUndoButton(){
-  document.getElementById("btnUndoImport").disabled = !importUndo;
-}
 
 function allowReplace(allowed){
   const mode = document.getElementById("importMode");
@@ -643,6 +670,7 @@ btnWebImport.addEventListener("click", async () => {
 });
 
 document.getElementById("btnParse").addEventListener("click", async () => {
+  if(!canChangeCourses()) return;
   const plan = currentImportPlan();
   const skipped = plan.review.length + plan.duplicates.length + plan.results.filter(result => !result.lesson).length;
   if(!plan.additions.length && !plan.changes.length){
@@ -661,52 +689,27 @@ document.getElementById("btnParse").addEventListener("click", async () => {
     skipped ? `${skipped} 条重复或待核对条目不会写入。` : "", importIssues.length ? "识别有提示，请核对是否遗漏。" : ""].filter(Boolean);
   if(notes.length && !confirm(notes.join("\n") + "\n继续导入吗？")) return;
 
-  const before = JSON.stringify(lessons);
-  if(plan.replace){
+  const next = plan.next.map(lesson => lesson.id ? lesson : { ...lesson,
+    id: "l" + Date.now() + Math.random().toString(36).slice(2, 9) });
+  const saved = await applyCourseOperation(courseHistory.commit(next, "import", async () => {
+    if(!plan.replace) return true;
     try{
-      if(window.kebiaoAPI && window.kebiaoAPI.backupData){
+      if(window.kebiaoAPI?.backupData){
         const backup = await window.kebiaoAPI.backupData();
-        if(!backup || !backup.ok) throw new Error(backup && backup.error ? backup.error : "备份失败");
+        if(!backup?.ok) throw new Error(backup?.error || "Backup failed");
       }else{
         localStorage.setItem(IMPORT_BACKUP_KEY, JSON.stringify({ savedAt: new Date().toISOString(), lessons }));
       }
-    }catch(e){
-      showToast("无法创建替换前备份，未修改课表：" + e.message);
-      return;
+      return true;
+    }catch(error){
+      showToast("无法创建替换前备份，未修改课表：" + error.message);
+      return false;
     }
-  }
-  lessons = plan.next.map(lesson => lesson.id ? lesson : { ...lesson,
-    id: "l" + Date.now() + Math.random().toString(36).slice(2, 9) });
-  if(!await saveLessons()){
-    lessons = JSON.parse(before);
-    render();
-    return;
-  }
-  importUndo = { before, after: JSON.stringify(lessons) };
-  syncUndoButton();
+  }));
+  if(!saved) return;
   importMask.classList.remove("on");
   render();
   showToast(`新增 ${plan.additions.length} 条，更新 ${plan.changes.length} 条${skipped ? `，跳过 ${skipped} 条` : ""}。`);
-});
-
-document.getElementById("btnUndoImport").addEventListener("click", async () => {
-  if(!importUndo) return;
-  if(JSON.stringify(lessons) !== importUndo.after){
-    importUndo = null;
-    syncUndoButton();
-    showToast("导入后课表已有其他更改，不能直接撤销。");
-    return;
-  }
-  const current = lessons;
-  lessons = JSON.parse(importUndo.before);
-  if(!await saveLessons()){
-    lessons = current;
-    return;
-  }
-  importUndo = null;
-  syncUndoButton();
-  render();
-  showToast("已撤销最近一次导入。");
 });
 
 /* ================= 文件读取（DOCX / XLSX / TXT） ================= */
@@ -1143,6 +1146,11 @@ document.querySelectorAll(".mask").forEach(m => m.addEventListener("click", e =>
 }));
 document.addEventListener("keydown", e => {
   if(e.key === "Escape") document.querySelectorAll(".mask.on").forEach(m => m.classList.remove("on"));
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey){
+    const target = e.target;
+    const editable = target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || "");
+    if(!editable && !document.querySelector(".mask.on")){ e.preventDefault(); undoCourseChange(); }
+  }
 });
 
 /* ================= 设置：个性化桌面 & 提醒 ================= */
@@ -1379,6 +1387,8 @@ async function refreshBackupList(){
       const restored = await window.kebiaoAPI.restoreBackup(backup.name);
       if(!restored?.ok){ status.textContent = restored?.error || "恢复失败。"; return; }
       await loadLessons();
+      courseHistory.clear();
+      syncStorageControls();
       render();
       await refreshBackupList();
       status.textContent = "课表已恢复。恢复前的数据也已备份。";
@@ -1404,9 +1414,7 @@ function bindSettings(){
   });
 
   document.getElementById("btnSettings").addEventListener("click", () => {
-    mask.classList.add("on");
-    applyLook();
-    refreshNextLabel();
+    openSettings();
     const perm = document.getElementById("btnNotifyPerm");
     if(perm && "Notification" in window && Notification.permission === "default") perm.style.display = "";
   });
@@ -1504,6 +1512,7 @@ function initSettings(){
 /* ================= 启动 ================= */
 (async function boot(){
   await loadLessons();
+  storageReady = true;
   const autoWeek = todayWeek();
   if(autoWeek !== null){
     currentWeek = autoWeek;
@@ -1511,4 +1520,8 @@ function initSettings(){
   }
   render();
   initSettings();
+  syncStorageControls();
+  if(storageBlocked){
+    openSettings("backup");
+  }
 })();

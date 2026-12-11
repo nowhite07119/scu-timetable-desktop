@@ -5,6 +5,7 @@ const fs = require("fs");
 const os = require("os");
 const { spawn } = require("child_process");
 const { createCourseStore } = require("./data-store");
+const { migrateLegacyCourseData } = require("./user-data-migration");
 const { parsePages } = require("./ocr-layout");
 const { parseImportJson } = require("./app/import-core");
 const { isSchoolUrl, navigationUrl, TEACHING_LOGIN, TEACHING_TIMETABLE } = require("./app/school-policy");
@@ -28,7 +29,7 @@ let isQuitting = false;
 
 app.setName("KebiaoLocal");
 app.setAppUserModelId("com.nowhite07119.kebiao");
-app.setPath("userData", path.join(app.getPath("appData"), "KebiaoLocal-Test-1.9.1"));
+app.setPath("userData", process.env.KEBIAO_USER_DATA_DIR || path.join(app.getPath("appData"), "KebiaoLocal-Test-1.9.1"));
 
 function createWindow(options = {}) {
   if (win && !win.isDestroyed()) {
@@ -366,7 +367,14 @@ if (!gotTheLock) {
   });
 
   app.whenReady().then(() => {
-    courseStore = createCourseStore(path.join(app.getPath("userData"), "course-data"));
+    const courseDataDir = path.join(app.getPath("userData"), "course-data");
+    if (!process.env.KEBIAO_USER_DATA_DIR) {
+      const legacyDataDir = path.join(app.getPath("appData"), "KebiaoLocal", "course-data");
+      const migration = migrateLegacyCourseData(legacyDataDir, courseDataDir);
+      if (migration.migrated) console.info("Legacy timetable data copied to the current profile.");
+      else if (migration.reason === "copy-failed") console.error("Legacy timetable data migration failed.");
+    }
+    courseStore = createCourseStore(courseDataDir);
     createTray();
     ipcMain.handle("read-schedule-clipboard", (event) => {
       if (!win || event.sender !== win.webContents || !win.isFocused()) {

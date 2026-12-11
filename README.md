@@ -6,6 +6,12 @@ Includes a system tray, desktop widget, local reminders, backups, and ICS export
 
 面向四川大学学生的 Windows 本地课表工具。可以从教务课表页、PDF、截图、网页剪贴板和 JSON 导入，在预览中核对再保存，也可以用桌面悬浮窗显示课表。本项目不是四川大学官方软件。
 
+| 课表 | 桌面悬浮窗 | 导入预览 |
+| --- | --- | --- |
+| ![课表主界面](screenshots/timetable-main.png) | ![桌面悬浮窗](screenshots/timetable-widget.png) | ![导入预览](screenshots/import-preview.png) |
+
+Version 1.11.0 adds local undo for timetable changes and guided recovery when timetable data cannot be read. This is a release candidate; see the included notes before distribution.
+
 ## 下载与使用
 
 1. 在 [Releases](../../releases) 下载 Windows 免安装 ZIP。GitHub 自动生成的 `Source code.zip` 是源码，不是可运行软件包。
@@ -18,6 +24,8 @@ Includes a system tray, desktop widget, local reminders, backups, and ICS export
 ## 教务读取与隐私
 
 在「导入 → 川大教务网页」里手动登录，再进入「本学期课表」并点击「读取课表」。软件不代填密码、不做后台抓取、不上传课表；也可跳过登录，直接使用已有 PDF、截图或网页剪贴板。数据迁移、备份、提醒和 ICS 导出均在本机完成。
+
+首次启动时，如果新版数据目录没有文件，而旧版 `%APPDATA%\KebiaoLocal\course-data` 中存在有效课表，会将课表和有效备份复制到新版目录。旧目录保留不动；新版目录已有任何数据时不会覆盖。使用 `KEBIAO_USER_DATA_DIR` 指定独立数据目录时会跳过旧数据迁移。
 
 内嵌窗口默认拒绝 HTTP。只有在风险提示中明确同意，且仅在当前教务窗口，才会允许 `zhjw.scu.edu.cn` 使用 HTTP。HTTP 不加密，登录凭据和会话可能被截获。优先使用学校提供的安全入口；没有安全入口时，建议用已导出的 PDF。维护者已在真实教务页面完成手动登录和读取测试；自动化测试使用合成页面，不包含真实账号。
 

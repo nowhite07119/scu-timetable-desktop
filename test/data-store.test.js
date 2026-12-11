@@ -81,6 +81,19 @@ test("lists backups and restores a valid snapshot while preserving current data"
   assert.equal(store.listBackups().backups.length, 2);
 });
 
+test("restores a valid backup after primary corruption and preserves damaged bytes", (t) => {
+  const store = temporaryStore(t);
+  store.save(JSON.stringify({ schemaVersion: 1, lessons: [{ name: "Recoverable" }] }));
+  store.save(JSON.stringify({ schemaVersion: 1, lessons: [{ name: "Current" }] }));
+  const backup = store.listBackups().backups.find(item => item.valid);
+  fs.writeFileSync(store.dataFile, "damaged-primary");
+  assert.deepEqual(store.restoreBackup(backup.name), { ok: true });
+  assert.equal(JSON.parse(store.load().json).lessons[0].name, "Recoverable");
+  const preserved = store.listBackups().backups.find(item => item.name.includes("before-restore"));
+  assert.ok(preserved);
+  assert.equal(fs.readFileSync(path.join(store.backupDir, preserved.name), "utf8"), "damaged-primary");
+});
+
 test("rejects path traversal and corrupted backup restore requests", (t) => {
   const store = temporaryStore(t);
   assert.equal(store.restoreBackup("../outside.json").ok, false);

@@ -32,7 +32,7 @@ for (const name of ["LICENSE", "LICENSES.chromium.html"]) {
 }
 fs.copyFileSync(path.join(runtime, exe), path.join(program, `${appName}.exe`));
 const stage = (base, from, to = from) => fs.cpSync(path.join(root, from), path.join(base, to), { recursive: true });
-for (const name of ["package.json", "main.js", "preload.js", "browser-preload.js", "data-store.js", "ocr-layout.js", "app"]) stage(app, name);
+for (const name of ["package.json", "main.js", "preload.js", "browser-preload.js", "data-store.js", "user-data-migration.js", "ocr-layout.js", "app"]) stage(app, name);
 stage(program, "ocr");
 stage(output, "extension", extensionName);
 stage(output, guideName);
@@ -40,6 +40,8 @@ stage(output, "启动我的课表.cmd");
 stage(output, "启动我的课表.ps1");
 stage(output, "README.md");
 stage(output, "CHANGELOG.md");
+stage(output, "RELEASE_NOTES.md");
+stage(output, "screenshots");
 stage(output, "LICENSE", "项目LICENSE.txt");
 stage(output, "THIRD-PARTY-NOTICES.md");
 stage(output, "test/demo-scu-layout.json", "\u79bb\u7ebf\u8bfe\u8868\u6837\u4f8b.json");

@@ -62,6 +62,9 @@
   }
   .btn:hover{background:rgba(255,255,255,.28)}
   .btn.ghost{background:transparent}
+  .btn:disabled{opacity:.45;cursor:default}
+  .undo-btn{font-size:17px;line-height:1;padding:5px 9px}
+  .storage-warning:not([hidden]){display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 22px;background:#fff0dc;color:#70471f;font-size:13px}
 
   /* ---------- 课表主体 ---------- */
   .board{flex:1;overflow:auto;padding:18px 22px 22px}
@@ -275,8 +278,13 @@
   <button class="btn ghost" id="btnWidget" title="打开可置顶的周课表">桌面课表</button>
   <button class="btn ghost" id="btnExport">导出</button>
   <button class="btn ghost" id="btnCalendarExport" title="导出为可导入日历软件的 ICS 文件">日历</button>
+  <button class="btn ghost undo-btn" id="btnUndo" aria-label="撤销上一次课表改动" title="撤销课表改动（Ctrl+Z）" disabled>↶</button>
   <button class="btn ghost" id="btnSettings" title="个性化与提醒">设置</button>
 </header>
+<div id="storageWarning" class="storage-warning" hidden>
+  <span role="status">本机课表无法读取，已暂停写入。画面可能显示旧缓存。</span>
+  <button class="plain" id="btnRecover">查看备份</button>
+</div>
 
 <div class="board">
   <div class="grid" id="grid"></div>
@@ -447,7 +455,6 @@
           <select id="importMode" class="mini-sel"><option value="merge">合并</option><option value="replace">替换</option></select>
         </label>
         <label class="plain" id="issueFilterWrap" hidden><input type="checkbox" id="onlyIssues"> 只看问题行</label>
-        <button class="plain" id="btnUndoImport" disabled title="撤销最近一次导入">撤销导入</button>
         <span class="badge" id="parseStat"></span>
       </div>
 
@@ -483,6 +490,7 @@
 <script src="import-core.js"></script>
 <script src="web-import.js"></script>
 <script src="ics-export.js"></script>
+<script src="course-history.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

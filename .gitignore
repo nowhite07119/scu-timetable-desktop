@@ -15,6 +15,7 @@
 !/examples/ocr-demo.pdf
 *.png
 !/examples/ocr-demo.png
+!/screenshots/*.png
 /course-data/
 /backups/
 /profiles/

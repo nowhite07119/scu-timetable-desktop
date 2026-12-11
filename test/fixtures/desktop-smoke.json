@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "lessons": [
+    { "id": "demo-1", "day": 1, "start": 0, "end": 1, "name": "材料科学导论", "teacher": "示例教师", "place": "综合楼 A101", "weeks": "1-16周" },
+    { "id": "demo-2", "day": 2, "start": 2, "end": 3, "name": "高等数学 I", "teacher": "示例教师", "place": "基础教学楼 B203", "weeks": "1-16周" },
+    { "id": "demo-3", "day": 3, "start": 4, "end": 6, "name": "大学物理实验", "teacher": "示例教师", "place": "实验中心 302", "weeks": "2-15双周" },
+    { "id": "demo-4", "day": 4, "start": 7, "end": 8, "name": "大学英语", "teacher": "示例教师", "place": "文科楼 C405", "weeks": "1-16周" },
+    { "id": "demo-5", "day": 5, "start": 9, "end": 10, "name": "工程制图", "teacher": "示例教师", "place": "工科楼 201", "weeks": "3-16周" },
+    { "id": "demo-6", "day": 1, "start": 4, "end": 5, "name": "线性代数", "teacher": "示例教师", "place": "基础教学楼 B201", "weeks": "1-16周" }
+  ]
+}
