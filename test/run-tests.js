@@ -12,3 +12,4 @@ require("./school-policy.test");
 require("./widget-renderer.test");
 require("./widget-bounds.test");
 require("./ics-export.test");
+require("./sync-core.test");

@@ -165,6 +165,12 @@
   .set-pane h4{font-size:13px;font-weight:600;margin-bottom:9px}
   .set-pane h4.mt{margin-top:20px}
   .set-pane .tip{font-size:11.5px;color:#9aa0ac;margin-top:6px;line-height:1.6}
+
+  .sync-folder-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .sync-folder-line code{flex:1;min-width:180px;padding:7px 8px;border:1px solid var(--line);border-radius:6px;background:#fcfaf7;color:var(--ink-2);font-size:11px;overflow-wrap:anywhere}
+  .sync-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+  .sync-summary div{padding:10px;border:1px solid var(--line);border-radius:7px;background:#fcfaf7;font-size:12px;color:var(--ink-2)}
+  .sync-summary b{display:block;color:var(--ink);font-size:16px;margin-bottom:2px}
   .backup-list{display:flex;flex-direction:column;gap:8px;margin-top:12px}
   .backup-item{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:12px}
   .backup-item span{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ink-2)}
@@ -330,6 +336,7 @@
         <button class="set-tab on" data-tab="look">个性化桌面</button>
         <button class="set-tab" data-tab="remind">提醒</button>
         <button class="set-tab" data-tab="backup">数据备份</button>
+        <button class="set-tab" data-tab="sync">同步</button>
       </div>
 
       <div class="set-pane" id="pane-look">
@@ -378,6 +385,23 @@
           提醒在程序运行期间生效。关闭主窗口会缩到系统托盘；从托盘退出后提醒停止。<br>
           按「学期设置」推算当前教学周，只提醒本周有课且周次匹配的课程。
         </div>
+      </div>
+
+
+      <div class="set-pane" id="pane-sync" style="display:none">
+        <h4>本地同步文件夹</h4>
+        <div class="sync-folder-line">
+          <code id="syncFolderPath">未选择</code>
+          <button class="plain" id="btnSyncChoose">选择文件夹</button>
+          <button class="plain" id="btnSyncClear">清除</button>
+        </div>
+        <div class="bg-row" style="margin-top:14px">
+          <button class="plain" id="btnSyncExport">导出到同步文件夹</button>
+          <button class="plain" id="btnSyncRead">读取同步文件</button>
+        </div>
+        <div class="tip">同步文件名固定为 <code>kebiao-sync.json</code>。支持 OneDrive、Dropbox、坚果云、NAS、U 盘等已经显示为 Windows 文件夹的位置。</div>
+        <div class="tip">不会自动上传，也不会连接服务器；每次读取都会先预览，冲突会保留为同步副本，不会静默覆盖本地课表。</div>
+        <div id="syncStatus" class="tip" aria-live="polite"></div>
       </div>
 
       <div class="set-pane" id="pane-backup" style="display:none">
@@ -481,6 +505,24 @@
   </div>
 </div>
 
+
+<!-- ============ 多学期同步导入预览 ============ -->
+<div class="mask" id="syncImportMask">
+  <div class="modal wide" style="width:620px">
+    <h3>同步导入预览<span class="x" data-close>✕</span></h3>
+    <div class="body">
+      <p id="syncImportSource" class="tip"></p>
+      <div id="syncImportSummary" class="sync-summary"></div>
+      <ul id="syncImportDetails" class="import-issues"></ul>
+      <p class="tip">确认后会先创建本机备份。冲突学期不会覆盖当前数据，而是保留为“同步副本”。合并完成后，请回到主界面顶部的「学期」下拉框查找；冲突副本的名称会带有“（同步副本）”。</p>
+    </div>
+    <div class="foot">
+      <button class="plain" data-close>取消</button>
+      <button class="primary" id="btnSyncImportConfirm">合并并保留冲突副本</button>
+    </div>
+  </div>
+</div>
+
 <!-- ============ 导入弹窗 ============ -->
 <div class="mask" id="importMask">
   <div class="modal wide">
@@ -534,6 +576,7 @@
 <div id="dropOverlay" hidden>放开文件以导入</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="../sync-core.js"></script>
 <script src="import-core.js"></script>
 <script src="web-import.js"></script>
 <script src="ics-export.js"></script>

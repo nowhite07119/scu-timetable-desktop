@@ -10,7 +10,7 @@ Includes a system tray, desktop widget, local reminders, backups, and ICS export
 | --- | --- | --- |
 | ![课表主界面](screenshots/timetable-main.png) | ![桌面悬浮窗](screenshots/timetable-widget.png) | ![导入预览](screenshots/import-preview.png) |
 
-`1.15.0` is the Windows release for multi-term timetable storage. It keeps the existing formal data profile so courses, backups, and widget position from the previous formal version remain available. The build includes local term switching and v1-to-v2 migration; cloud sync is not included.
+`1.16.0` is the stable Windows release with local sync-folder support. It carries the stable 1.15.0 multi-term storage features, and the sync flow has passed automated and Windows manual testing. After a confirmed sync merge, new terms appear in the top `学期` selector; conflicting terms are kept there with a `（同步副本）` suffix. Cloud accounts and server sync are not included.
 
 ## 下载与使用
 
@@ -22,7 +22,7 @@ Includes a system tray, desktop widget, local reminders, backups, and ICS export
 
 详细步骤见 [使用说明](使用说明.txt)，版本变化见 [变更记录](CHANGELOG.md)。
 
-**从旧正式版升级：**1.15.0 沿用原来的正式课表、备份和悬浮窗位置，无需重新导入。建议先备份并导出一份 JSON，再从托盘退出旧版。开发测试版的独立数据不会自动带入。
+**从旧正式版升级：**1.16.0 沿用 1.15.0 原来的正式课表、备份和悬浮窗位置，无需重新导入。建议先备份并导出一份 JSON，再从托盘退出旧版。1.16.0 的本地同步文件夹需要在「设置 → 同步」中手动选择和确认，不会连接服务器或后台上传。
 
 ## 教务读取与隐私
 

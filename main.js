@@ -9,6 +9,7 @@ const { migrateLegacyCourseData } = require("./user-data-migration");
 const { validBounds, minimumWidgetSize, fitWidgetBounds } = require("./widget-bounds");
 const { parsePages } = require("./ocr-layout");
 const { parseImportJson } = require("./app/import-core");
+const { normalizeSyncPayload } = require("./sync-core");
 const { isSchoolUrl, navigationUrl, TEACHING_LOGIN, TEACHING_TIMETABLE } = require("./app/school-policy");
 const appVersion = require("./package.json").version;
 const developmentBuild = /-dev(?:\.|$)/.test(appVersion);
@@ -31,11 +32,42 @@ let widgetContext = { week: 1, semester: "", times: [] };
 let courseStore = null;
 let tray = null;
 let isQuitting = false;
+const SYNC_FILE_NAME = "kebiao-sync.json";
+const MAX_SYNC_BYTES = 5 * 1024 * 1024;
 
 app.setName("KebiaoLocal");
 app.setAppUserModelId(developmentBuild ? "com.nowhite07119.kebiao.dev" : "com.nowhite07119.kebiao");
 const dataProfile = developmentBuild ? `KebiaoLocal-${appVersion}` : "KebiaoLocal-Test-1.9.1";
 app.setPath("userData", process.env.KEBIAO_USER_DATA_DIR || path.join(app.getPath("appData"), dataProfile));
+
+
+function syncFolderPath(folderPath) {
+  if (typeof folderPath !== "string" || !path.isAbsolute(folderPath)) throw new Error("同步文件夹路径无效");
+  const resolved = path.resolve(folderPath);
+  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) throw new Error("同步文件夹不存在或不可访问");
+  return resolved;
+}
+
+function syncFilePath(folderPath) {
+  return path.join(syncFolderPath(folderPath), SYNC_FILE_NAME);
+}
+
+function atomicSyncWrite(file, contents) {
+  const temp = path.join(path.dirname(file), "." + SYNC_FILE_NAME + "." + process.pid + "." + Date.now() + ".tmp");
+  try {
+    fs.writeFileSync(temp, contents, { encoding: "utf8", flag: "wx" });
+    try {
+      fs.renameSync(temp, file);
+    } catch (error) {
+      if (error && (error.code === "EEXIST" || error.code === "EPERM")) {
+        fs.rmSync(file, { force: true });
+        fs.renameSync(temp, file);
+      } else throw error;
+    }
+  } finally {
+    try { fs.unlinkSync(temp); } catch (_) {}
+  }
+}
 
 function createWindow(options = {}) {
   if (win && !win.isDestroyed()) {
@@ -540,6 +572,47 @@ if (!gotTheLock) {
     ipcMain.handle("data-delete-backup", (event, name) => {
       if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
       return courseStore.deleteBackup(name);
+    });
+    ipcMain.handle("choose-sync-folder", async (event) => {
+      if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
+      const result = await dialog.showOpenDialog(win, {
+        title: "选择课表同步文件夹",
+        properties: ["openDirectory", "createDirectory"],
+        buttonLabel: "使用此文件夹",
+      });
+      if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
+      try { return { ok: true, path: syncFolderPath(result.filePaths[0]) }; }
+      catch (error) { return { ok: false, error: error.message }; }
+    });
+    ipcMain.handle("sync-read", (event, folderPath) => {
+      if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
+      try {
+        const file = syncFilePath(folderPath);
+        if (!fs.existsSync(file)) return { ok: true, missing: true };
+        const stat = fs.statSync(file);
+        if (!stat.isFile()) return { ok: false, error: "同步目标不是普通文件" };
+        if (stat.size > MAX_SYNC_BYTES) return { ok: false, error: "同步文件超过 5 MB 限制" };
+        const json = fs.readFileSync(file, "utf8");
+        const parsed = JSON.parse(json.replace(/^\uFEFF/, ""));
+        normalizeSyncPayload(parsed);
+        return { ok: true, json };
+      } catch (error) {
+        const message = error && error.message === "Unexpected end of JSON input" ? "同步文件内容不完整或已损坏" : "读取同步文件失败：" + (error.message || "未知错误");
+        return { ok: false, error: message };
+      }
+    });
+    ipcMain.handle("sync-write", (event, folderPath, json) => {
+      if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
+      if (typeof json !== "string" || Buffer.byteLength(json, "utf8") > MAX_SYNC_BYTES) return { ok: false, error: "同步文件超过 5 MB 限制" };
+      try {
+        const parsed = JSON.parse(json.replace(/^\uFEFF/, ""));
+        normalizeSyncPayload(parsed);
+        const file = syncFilePath(folderPath);
+        atomicSyncWrite(file, JSON.stringify(parsed, null, 2));
+        return { ok: true, file };
+      } catch (error) {
+        return { ok: false, error: "写入同步文件失败：" + (error.message || "未知错误") };
+      }
     });
     createWindow({ hidden: process.argv.includes("--startup-hidden") });
     app.on("activate", () => {
