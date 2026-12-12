@@ -14,7 +14,7 @@ contextBridge.exposeInMainWorld("kebiaoAPI", {
   onSchoolResult: callback => { ipcRenderer.on("school-timetable-result", (_event, data) => callback(data)); },
   widgetContext: context => ipcRenderer.send("widget-context", context),
   widgetData: () => ipcRenderer.invoke("widget-data"),
-  setWidgetPin: value => ipcRenderer.invoke("set-floating-pin", value),
+  openWidgetMenu: (x, y) => ipcRenderer.invoke("open-widget-menu", x, y),
   focusMain: () => ipcRenderer.invoke("focus-main-window"),
   onWidgetRefresh: callback => { ipcRenderer.on("widget-refresh", () => callback()); },
   getFilePath: (file) => {

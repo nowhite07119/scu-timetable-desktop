@@ -201,6 +201,32 @@ function resetWidgetBounds() {
   }
 }
 
+function showWidgetMenu(target, anchor, sourceType) {
+  if (!target || target !== widgetWin || target.isDestroyed() || target.isMinimized()) return false;
+  const position = {};
+  if (anchor) {
+    const { width, height } = target.getContentBounds();
+    if (!Number.isInteger(anchor.x) || !Number.isInteger(anchor.y) ||
+        anchor.x < 0 || anchor.y < 0 || anchor.x >= width || anchor.y >= height) return false;
+    // The native menu adds the window content origin itself.
+    position.x = anchor.x;
+    position.y = anchor.y;
+  }
+  const action = callback => () => {
+    if (target === widgetWin && !target.isDestroyed()) callback();
+  };
+  Menu.buildFromTemplate([
+    { label: "打开主窗口", click: action(focusExistingWindow) },
+    { label: "保持置顶", type: "checkbox", checked: target.isAlwaysOnTop(),
+      click: action(() => target.setAlwaysOnTop(!target.isAlwaysOnTop(), "floating")) },
+    { type: "separator" },
+    { label: "最小化", click: action(() => target.minimize()) },
+    { label: "重置位置", click: action(resetWidgetBounds) },
+    { label: "关闭悬浮窗", click: action(() => target.close()) },
+  ]).popup({ window: target, ...position, sourceType });
+  return true;
+}
+
 function openWidget() {
   if (widgetWin && !widgetWin.isDestroyed()) {
     if (widgetWin.isMinimized()) widgetWin.restore();
@@ -211,29 +237,33 @@ function openWidget() {
   }
   const area = widgetWorkArea(widgetBounds);
   const min = minimumWidgetSize(area);
-  widgetWin = new BrowserWindow({ ...fitWidgetBounds(area, widgetBounds),
+  const target = widgetWin = new BrowserWindow({ ...fitWidgetBounds(area, widgetBounds),
     minWidth: min.width, minHeight: min.height, resizable: true, icon: path.join(__dirname, "app", "app.ico"),
-    title: "我的课表 · 桌面悬浮窗", alwaysOnTop: true, autoHideMenuBar: true,
+    title: "我的课表 · 桌面悬浮窗", frame: false, maximizable: false,
+    alwaysOnTop: true, autoHideMenuBar: true, backgroundColor: "#f5f7f6",
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true,
       nodeIntegration: false, sandbox: true } });
-  widgetWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  widgetWin.webContents.on("will-navigate", event => event.preventDefault());
-  widgetWin.loadFile(path.join(__dirname, "app", "widget.html"));
+  target.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  target.webContents.on("will-navigate", event => event.preventDefault());
+  target.webContents.on("context-menu", (_event, params) => {
+    const anchor = params.menuSourceType === "keyboard" ? { x: params.x, y: params.y } : null;
+    if (!showWidgetMenu(target, anchor, params.menuSourceType) && anchor) showWidgetMenu(target);
+  });
+  target.loadFile(path.join(__dirname, "app", "widget.html"));
   const remember = () => {
     clearTimeout(widgetSaveTimer);
     widgetSaveTimer = setTimeout(() => {
-      if (widgetWin && !widgetWin.isDestroyed()) saveWidgetBounds(widgetWin.getNormalBounds());
+      if (target === widgetWin && !target.isDestroyed()) saveWidgetBounds(target.getNormalBounds());
     }, 250);
   };
-  widgetWin.on("move", remember);
-  widgetWin.on("resize", remember);
-  widgetWin.on("restore", ensureWidgetVisible);
-  widgetWin.on("unmaximize", ensureWidgetVisible);
-  widgetWin.on("close", () => {
+  target.on("move", remember);
+  target.on("resize", remember);
+  target.on("restore", ensureWidgetVisible);
+  target.on("close", () => {
     clearTimeout(widgetSaveTimer);
-    saveWidgetBounds(widgetWin.getNormalBounds());
+    saveWidgetBounds(target.getNormalBounds());
   });
-  widgetWin.on("closed", () => { widgetWin = null; });
+  target.on("closed", () => { widgetWin = null; });
 }
 
 function focusExistingWindow() {
@@ -381,10 +411,9 @@ ipcMain.handle("open-floating-widget", (event) => {
   openWidget();
   return { ok: true };
 });
-ipcMain.handle("set-floating-pin", (event, pinned) => {
-  if (!widgetWin || event.sender !== widgetWin.webContents || typeof pinned !== "boolean") return false;
-  widgetWin.setAlwaysOnTop(pinned, "floating");
-  return widgetWin.isAlwaysOnTop();
+ipcMain.handle("open-widget-menu", (event, x, y) => {
+  if (!widgetWin || event.sender !== widgetWin.webContents) return false;
+  return showWidgetMenu(widgetWin, { x, y });
 });
 ipcMain.handle("focus-main-window", (event) => {
   if (event.sender !== widgetWin?.webContents) return false;

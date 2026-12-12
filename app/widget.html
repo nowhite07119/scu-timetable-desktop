@@ -6,12 +6,46 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>我的课表 · 桌面悬浮窗</title>
 <style>
-:root{font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:#202523;background:#f5f7f6;font-size:13px}*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column}header{padding:10px 12px;background:#256d56;color:#fff;display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}h1{font-size:15px;margin:0}#date{opacity:.8;font-size:11px}.actions{display:flex;gap:6px;align-items:center}.actions button,.actions select{height:29px;border:1px solid #ffffff70;border-radius:4px;background:#ffffff16;color:#fff;padding:0 8px;font:inherit}.actions option{color:#202523}.body{overflow:auto;padding:8px 12px 14px}.day{margin-top:8px}.day h2{position:sticky;top:-8px;margin:0;padding:6px 2px;background:#f5f7f6;border-bottom:1px solid #d7e0db;font-size:12px;color:#4f5d57}.lesson{display:grid;grid-template-columns:62px 1fr;gap:8px;padding:7px 3px;border-bottom:1px solid #e1e7e4}.time{color:#256d56;font-variant-numeric:tabular-nums}.name{font-weight:600}.meta{margin-top:2px;color:#58655f;font-size:11px;line-height:1.45}.empty{padding:24px 4px;color:#67736e;text-align:center}.foot{margin-top:auto;padding:7px 12px;color:#77827c;border-top:1px solid #dbe2de;font-size:10px}
+:root{font:13px/1.45 "Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:#1f2724;background:#f5f7f6}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;flex-direction:column;border:1px solid #ccd8d2}
+.bar{flex:none;display:grid;grid-template-columns:minmax(0,1fr) 42px auto;align-items:center;gap:10px;padding:10px 12px;background:#225e4b;color:#fff;user-select:none}
+.week-heading,.actions,.actions>*{-webkit-app-region:no-drag}
+.week-heading{min-width:0}
+h1{margin:0;font-size:15px;font-weight:650}
+#date{color:#d8eee5;font-size:11px;overflow-wrap:anywhere}
+.drag-grip{-webkit-app-region:drag;display:grid;place-items:center;width:42px;height:34px}
+.drag-grip::before{content:"";width:18px;height:8px;border-block:2px solid #a2c8b9;border-radius:1px}
+.actions{display:flex;gap:6px;align-items:center}
+.actions select,.menu-button{height:32px;border:1px solid #9cbcb0;border-radius:5px;background:#ffffff10;color:#fff;font:inherit}
+.actions select{width:76px;padding-inline:6px}
+.actions option{color:#1f2724;background:#fff}
+.menu-button{width:32px;padding:0;display:grid;place-items:center;cursor:pointer}
+.menu-icon{display:block;width:3px;height:3px;border-radius:50%;background:currentColor;box-shadow:-5px 0,5px 0}
+.actions select:hover,.menu-button:hover{background:#ffffff28}
+.actions :focus-visible{outline:2px solid #fff;outline-offset:2px}
+.body{flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:0 14px 12px}
+.day{margin-top:6px}
+.day h2{position:sticky;top:0;margin:0;padding:8px 0 5px;background:#f5f7f6;border-bottom:1px solid #d1dcd6;font-size:12px;color:#4b5b54}
+.lesson{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px;padding:8px 0;border-bottom:1px solid #dfe7e2}
+.time{color:#225e4b;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.name{font-weight:650;overflow-wrap:anywhere}
+.meta{margin-top:2px;color:#52605a;font-size:11px;overflow-wrap:anywhere}
+.empty{padding:26px 4px;color:#53615b;text-align:center}
+@media(max-width:380px){.bar{padding:8px;gap:6px}.body{padding-inline:9px}.lesson{grid-template-columns:76px minmax(0,1fr);gap:7px}}
+@media(max-width:300px){.bar{grid-template-columns:minmax(0,1fr) 30px auto}.drag-grip{width:30px}.lesson{grid-template-columns:minmax(0,1fr);gap:2px}}
 </style>
 </head>
 <body>
-<header><div id="weekHeading" title="滚轮切换周次，双击打开主课表"><h1>桌面课表</h1><div id="date"></div></div><div class="actions"><select id="week" aria-label="教学周"></select><button id="pin" aria-pressed="true" title="取消置顶">置顶</button><button id="main" title="打开完整课表">打开</button></div></header>
-<main class="body" id="schedule"></main><footer class="foot">仅显示本周有明确周次的课程</footer>
+<header class="bar">
+  <div id="weekHeading" class="week-heading" title="滚轮切换周次，双击打开主课表"><h1>桌面课表</h1><div id="date"></div></div>
+  <div class="drag-grip" aria-hidden="true"></div>
+  <div class="actions">
+    <select id="week" aria-label="教学周"></select>
+    <button id="widgetMenu" class="menu-button" type="button" aria-label="悬浮窗菜单" aria-haspopup="menu" title="悬浮窗菜单"><span class="menu-icon" aria-hidden="true"></span></button>
+  </div>
+</header>
+<main class="body" id="schedule" aria-label="本周课程" tabindex="0"></main>
 <script src="import-core.js"></script>
 <script src="widget-renderer.js"></script>
 </body>

@@ -2,7 +2,6 @@
 const select = document.getElementById("week");
 const root = document.getElementById("schedule");
 let data = null;
-let pinned = true;
 const auto = document.createElement("option");
 auto.value = "auto";
 auto.textContent = "自动";
@@ -46,7 +45,9 @@ function render() {
       const name = document.createElement("div"); name.className = "name"; name.textContent = lesson.name;
       const meta = document.createElement("div"); meta.className = "meta";
       meta.textContent = [lesson.place, lesson.teacher, lesson.weeks].filter(Boolean).join(" · ");
-      detail.append(name, meta); item.append(time, detail); section.appendChild(item);
+      detail.append(name);
+      if (meta.textContent) detail.append(meta);
+      item.append(time, detail); section.appendChild(item);
     }
     root.appendChild(section);
   }
@@ -71,16 +72,10 @@ weekHeading.addEventListener("wheel", event => {
   render();
 }, { passive: false });
 weekHeading.addEventListener("dblclick", () => window.kebiaoAPI.focusMain());
-document.getElementById("pin").addEventListener("click", async event => {
-  const button = event.currentTarget;
-  button.disabled = true;
-  try {
-    pinned = await window.kebiaoAPI.setWidgetPin(!pinned);
-    button.title = pinned ? "取消置顶" : "保持在最前面";
-    button.setAttribute("aria-pressed", String(pinned));
-  } finally { button.disabled = false; }
+document.getElementById("widgetMenu").addEventListener("click", event => {
+  const rect = event.currentTarget.getBoundingClientRect();
+  window.kebiaoAPI.openWidgetMenu(Math.floor(rect.left + rect.width / 2), Math.floor(rect.bottom));
 });
-document.getElementById("main").addEventListener("click", () => window.kebiaoAPI.focusMain());
 window.kebiaoAPI.onWidgetRefresh(refresh);
 refresh();
 setInterval(refresh, 30000);

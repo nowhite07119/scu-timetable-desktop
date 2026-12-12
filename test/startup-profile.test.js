@@ -40,20 +40,38 @@ async function boot(root, env = {}, version) {
   const paths = { appData: root };
   const windows = [];
   const handles = new Map();
+  const popups = [];
+  let trayMenu;
   class Window extends EventEmitter {
     constructor(options) {
       super();
       this.options = options;
+      this.bounds = Object.fromEntries(["x", "y", "width", "height"].map(k => [k, options[k] ?? 10]));
+      this.top = !!options.alwaysOnTop;
       this.webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler() {}, send() {} });
       windows.push(this);
     }
     loadFile() {}
-    isDestroyed() { return false; }
-    getNormalBounds() { return { x: 10, y: 10, width: 1400, height: 900 }; }
+    isDestroyed() { return !!this.closed; }
+    isMinimized() { return !!this.minimized; }
+    isMaximized() { return false; }
+    isAlwaysOnTop() { return this.top; }
+    setAlwaysOnTop(value) { this.top = value; }
+    isVisible() { return true; }
+    focus() { this.focused = true; }
+    show() {}
+    minimize() { this.minimized = true; }
+    restore() { this.minimized = false; this.emit("restore"); }
+    close() { this.emit("close"); this.closed = true; this.emit("closed"); }
+    getNormalBounds() { return this.getBounds(); }
+    getContentBounds() { return this.getBounds(); }
+    getBounds() { return { ...this.bounds }; }
+    setBounds(bounds) { this.bounds = { ...bounds }; }
+    setMinimumSize() {}
   }
   class Tray extends EventEmitter {
     setToolTip() {}
-    setContextMenu() {}
+    setContextMenu(menu) { trayMenu = menu.template; }
   }
   const app = Object.assign(new EventEmitter(), {
     setName() {}, setAppUserModelId() {}, requestSingleInstanceLock: () => true,
@@ -65,11 +83,12 @@ async function boot(root, env = {}, version) {
   const electron = {
     app, Tray, screen, BrowserWindow: Window,
     ipcMain: { on() {}, handle: (name, fn) => handles.set(name, fn) },
-    Menu: { setApplicationMenu() {}, buildFromTemplate: template => template },
+    Menu: { setApplicationMenu() {}, buildFromTemplate: template => ({ template,
+      popup: options => { popups.push({ template, options }); } }) },
   };
   let ready;
   vm.runInNewContext(fs.readFileSync(mainPath, "utf8"), {
-    __dirname: path.dirname(mainPath), console,
+    __dirname: path.dirname(mainPath), console, setTimeout, clearTimeout,
     process: { env, platform: "win32", argv: [] },
     require(name) {
       if (name === "electron") return electron;
@@ -81,39 +100,43 @@ async function boot(root, env = {}, version) {
   await ready;
   assert.equal(windows.length, 1);
   return {
-    userData: paths.userData, windows,
+    userData: paths.userData, windows, trayMenu, popups,
     call: (name, ...args) => handles.get(name)({ sender: windows[0].webContents }, ...args),
+    callFrom: (window, name, ...args) => handles.get(name)({ sender: window.webContents }, ...args),
   };
 }
 
-test("candidate reads the 1.11 timetable and backup without importing dev or legacy data", async t => {
+test("release uses the 1.12 timetable, backups and widget position without importing dev or legacy data", async t => {
   const root = testRoot(t);
-  const installed = seed(root, standardProfile, "1.11 course");
-  const devProfile = "KebiaoLocal-1.12.0-dev.1";
+  const installed = seed(root, standardProfile, "1.12 course");
+  const devProfile = "KebiaoLocal-1.13.0-dev.1";
   const dev = seed(root, devProfile, "dev course", "dev-fixture");
   const legacy = seed(root, "KebiaoLocal", "legacy course", "legacy-fixture");
   const devBounds = path.join(root, devProfile, "widget-bounds.json");
   fs.writeFileSync(devBounds, JSON.stringify({ x: 99, y: 66, width: 610, height: 510 }));
-  const files = [installed.main, installed.backup, dev.main, dev.backup, legacy.main, legacy.backup, devBounds];
+  const installedBounds = path.join(root, standardProfile, "widget-bounds.json");
+  const savedBounds = { x: 40, y: 80, width: 510, height: 600 };
+  fs.writeFileSync(installedBounds, JSON.stringify(savedBounds));
+  const files = [installed.main, installed.backup, installedBounds, dev.main, dev.backup, legacy.main, legacy.backup, devBounds];
   const before = files.map(file => fs.readFileSync(file));
   const originalBackups = fs.readdirSync(path.dirname(installed.backup));
 
-  const rc = await boot(root);
-  assert.equal(rc.userData, path.join(root, standardProfile));
-  const reply = rc.call("data-load");
+  const release = await boot(root);
+  assert.equal(release.userData, path.join(root, standardProfile));
+  const reply = release.call("data-load");
   assert.equal(reply.ok, true);
   assert.equal(reply.migrated, false);
-  assert.equal(JSON.parse(reply.json).lessons[0].name, "1.11 course");
-  const backups = rc.call("data-list-backups");
+  assert.equal(JSON.parse(reply.json).lessons[0].name, "1.12 course");
+  const backups = release.call("data-list-backups");
   assert.equal(backups.ok, true);
   assert.ok(backups.backups.some(b => b.name === path.basename(installed.backup) && b.valid));
   assert.deepEqual(backups.backups.map(backup => backup.name).sort(), originalBackups.sort());
-  assert.equal(rc.call("open-floating-widget").ok, true);
-  assert.equal(rc.windows[1].options.width, 420, "does not load the dev window size");
+  assert.equal(release.call("open-floating-widget").ok, true);
+  assert.deepEqual(release.windows[1].getBounds(), savedBounds);
   assert.deepEqual(files.map(file => fs.readFileSync(file)), before);
 
-  assert.equal(rc.call("data-restore-backup", path.basename(installed.backup)).ok, true);
-  assert.equal(JSON.parse(rc.call("data-load").json).lessons[0].name, "1.11 course snapshot");
+  assert.equal(release.call("data-restore-backup", path.basename(installed.backup)).ok, true);
+  assert.equal(JSON.parse(release.call("data-load").json).lessons[0].name, "1.12 course snapshot");
   assert.deepEqual(files.slice(1).map(file => fs.readFileSync(file)), before.slice(1));
 });
 
@@ -121,8 +144,8 @@ test("development and explicit test profiles do not migrate legacy data", async 
   const root = testRoot(t);
   seed(root, standardProfile, "1.11 course");
   seed(root, "KebiaoLocal", "legacy course");
-  const dev = await boot(root, {}, "1.12.0-dev.1");
-  assert.equal(dev.userData, path.join(root, "KebiaoLocal-1.12.0-dev.1"));
+  const dev = await boot(root, {}, "1.13.0-dev.1");
+  assert.equal(dev.userData, path.join(root, "KebiaoLocal-1.13.0-dev.1"));
   assert.equal(dev.call("data-load").missing, true);
   const override = path.join(root, "explicit-test");
   const isolated = await boot(root, { KEBIAO_USER_DATA_DIR: override });
@@ -130,13 +153,78 @@ test("development and explicit test profiles do not migrate legacy data", async 
   assert.equal(isolated.call("data-load").missing, true);
 });
 
-test("candidate copies valid legacy data only into an empty default profile", async t => {
+test("release copies valid legacy data only into an empty default profile", async t => {
   const root = testRoot(t);
   const legacy = seed(root, "KebiaoLocal", "legacy course");
   const before = [legacy.main, legacy.backup].map(file => fs.readFileSync(file));
-  const rc = await boot(root);
-  assert.equal(rc.userData, path.join(root, standardProfile));
-  assert.equal(JSON.parse(rc.call("data-load").json).lessons[0].name, "legacy course");
-  assert.ok(rc.call("data-list-backups").backups.some(b => b.name === path.basename(legacy.backup) && b.valid));
+  const release = await boot(root);
+  assert.equal(release.userData, path.join(root, standardProfile));
+  assert.equal(JSON.parse(release.call("data-load").json).lessons[0].name, "legacy course");
+  assert.ok(release.call("data-list-backups").backups.some(b => b.name === path.basename(legacy.backup) && b.valid));
   assert.deepEqual([legacy.main, legacy.backup].map(file => fs.readFileSync(file)), before);
+});
+
+test("frameless widget menu is scoped to the widget; right-click and button use the same actions", async t => {
+  const app = await boot(testRoot(t));
+  app.call("open-floating-widget");
+  const [main, widget] = app.windows;
+  assert.notEqual(main.options.frame, false);
+  assert.equal(widget.options.frame, false);
+  assert.equal(widget.options.resizable, true);
+  assert.equal(app.call("open-widget-menu", 12, 45), false);
+  assert.equal(app.callFrom(widget, "open-widget-menu", "12", 45), false);
+  assert.equal(app.callFrom(widget, "open-widget-menu", widget.options.width, 45), false);
+  assert.equal(app.popups.length, 0);
+  assert.equal(app.callFrom(widget, "open-widget-menu", 12, 45), true);
+  const button = app.popups[0];
+  assert.equal(button.options.window, widget);
+  assert.equal(button.options.x, 12);
+  assert.equal(button.options.y, 45);
+  assert.equal(button.template[1].checked, true);
+  button.template[1].click();
+  assert.equal(widget.top, false);
+  widget.webContents.emit("context-menu", {}, { menuSourceType: "mouse", x: 18, y: 120 });
+  const rightClick = app.popups[1];
+  assert.equal(rightClick.options.window, widget);
+  assert.equal(rightClick.options.sourceType, "mouse");
+  assert.equal(rightClick.options.x, undefined);
+  assert.deepEqual(Array.from(rightClick.template, i => i.label), Array.from(button.template, i => i.label));
+  assert.equal(rightClick.template[1].checked, false);
+  rightClick.template[0].click();
+  assert.equal(main.focused, true);
+  widget.webContents.emit("context-menu", {}, { menuSourceType: "keyboard", x: 1, y: 2 });
+  assert.equal(app.popups[2].options.x, 1);
+});
+
+test("widget menu minimizes, resets and closes without losing the tray entry or saved position", async t => {
+  const app = await boot(testRoot(t));
+  app.call("open-floating-widget");
+  const [main, widget] = app.windows;
+  app.callFrom(widget, "open-widget-menu", 10, 40);
+  const item = label => app.popups.at(-1).template.find(option => option.label === label);
+  item("最小化").click();
+  assert.equal(widget.minimized, true);
+  assert.equal(app.callFrom(widget, "open-widget-menu", 10, 40), false);
+  const trayAction = label => app.trayMenu.find(option => option.label === label).click();
+  trayAction("打开桌面悬浮窗");
+  assert.equal(widget.minimized, false);
+  assert.equal(app.windows.length, 2);
+  const boundsFile = path.join(app.userData, "widget-bounds.json");
+  widget.setBounds({ x: 22, y: 90, width: 530, height: 470 });
+  widget.emit("move");
+  app.callFrom(widget, "open-widget-menu", 10, 40);
+  item("重置位置").click();
+  assert.equal(widget.bounds.width, 420);
+  assert.deepEqual(JSON.parse(fs.readFileSync(boundsFile, "utf8")), widget.bounds);
+  widget.setBounds({ x: 35, y: 95, width: 540, height: 480 });
+  widget.emit("move");
+  item("关闭悬浮窗").click();
+  assert.equal(widget.isDestroyed(), true);
+  assert.equal(main.isDestroyed(), false);
+  assert.deepEqual(JSON.parse(fs.readFileSync(boundsFile, "utf8")), widget.bounds);
+  trayAction("打开桌面悬浮窗");
+  assert.equal(app.windows.length, 3);
+  assert.deepEqual(app.windows[2].bounds, widget.bounds);
+  item("最小化").click();
+  assert.equal(app.windows[2].isMinimized(), false, "a stale menu cannot affect a new window");
 });
