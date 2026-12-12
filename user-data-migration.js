@@ -3,7 +3,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const CURRENT_SCHEMA_VERSION = 1;
+const CURRENT_SCHEMA_VERSION = 2;
 
 function isCoursePayloadFile(file) {
   try {
@@ -11,9 +11,13 @@ function isCoursePayloadFile(file) {
     if (!stat.isFile() || stat.size > 5 * 1024 * 1024) return false;
     const payload = JSON.parse(fs.readFileSync(file, "utf8"));
     const version = payload?.schemaVersion ?? payload?.version ?? 0;
-    return payload && !Array.isArray(payload) && Array.isArray(payload.lessons) &&
-      payload.lessons.length <= 500 && Number.isInteger(version) &&
-      version >= 0 && version <= CURRENT_SCHEMA_VERSION;
+    if (!payload || Array.isArray(payload) || !Number.isInteger(version) ||
+      version < 0 || version > CURRENT_SCHEMA_VERSION) return false;
+    if (version < 2) return Array.isArray(payload.lessons) && payload.lessons.length <= 500;
+    if (!Array.isArray(payload.terms) || !payload.terms.length || typeof payload.activeTermId !== "string") return false;
+    return payload.terms.length <= 32 && payload.terms.some(term => term?.id === payload.activeTermId) &&
+      payload.terms.every(term => term && typeof term.id === "string" && Array.isArray(term.lessons)) &&
+      payload.terms.reduce((total, term) => total + term.lessons.length, 0) <= 500;
   } catch (_) {
     return false;
   }

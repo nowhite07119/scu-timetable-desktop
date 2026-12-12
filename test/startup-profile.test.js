@@ -36,6 +36,12 @@ function seed(root, profile, name, label = "fixture") {
   return { main: store.dataFile, backup: backup.path };
 }
 
+function activeLessons(json) {
+  const payload = JSON.parse(json);
+  if (Array.isArray(payload.lessons)) return payload.lessons;
+  return payload.terms.find(term => term.id === payload.activeTermId).lessons;
+}
+
 async function boot(root, env = {}, version) {
   const paths = { appData: root };
   const windows = [];
@@ -121,12 +127,12 @@ test("release uses the 1.12 timetable, backups and widget position without impor
   const before = files.map(file => fs.readFileSync(file));
   const originalBackups = fs.readdirSync(path.dirname(installed.backup));
 
-  const release = await boot(root, {}, "1.14.0");
+  const release = await boot(root, {}, "1.15.0");
   assert.equal(release.userData, path.join(root, standardProfile));
   const reply = release.call("data-load");
   assert.equal(reply.ok, true);
   assert.equal(reply.migrated, false);
-  assert.equal(JSON.parse(reply.json).lessons[0].name, "1.12 course");
+  assert.equal(activeLessons(reply.json)[0].name, "1.12 course");
   const backups = release.call("data-list-backups");
   assert.equal(backups.ok, true);
   assert.ok(backups.backups.some(b => b.name === path.basename(installed.backup) && b.valid));
@@ -136,7 +142,7 @@ test("release uses the 1.12 timetable, backups and widget position without impor
   assert.deepEqual(files.map(file => fs.readFileSync(file)), before);
 
   assert.equal(release.call("data-restore-backup", path.basename(installed.backup)).ok, true);
-  assert.equal(JSON.parse(release.call("data-load").json).lessons[0].name, "1.12 course snapshot");
+  assert.equal(activeLessons(release.call("data-load").json)[0].name, "1.12 course snapshot");
   assert.deepEqual(files.slice(1).map(file => fs.readFileSync(file)), before.slice(1));
 });
 
@@ -144,8 +150,8 @@ test("development and explicit test profiles do not migrate legacy data", async 
   const root = testRoot(t);
   seed(root, standardProfile, "1.11 course");
   seed(root, "KebiaoLocal", "legacy course");
-  const dev = await boot(root, {}, "1.14.0-dev.0");
-  assert.equal(dev.userData, path.join(root, "KebiaoLocal-1.14.0-dev.0"));
+  const dev = await boot(root, {}, "1.15.0-dev.0");
+  assert.equal(dev.userData, path.join(root, "KebiaoLocal-1.15.0-dev.0"));
   assert.equal(dev.call("data-load").missing, true);
   const override = path.join(root, "explicit-test");
   const isolated = await boot(root, { KEBIAO_USER_DATA_DIR: override });
@@ -157,9 +163,9 @@ test("release copies valid legacy data only into an empty default profile", asyn
   const root = testRoot(t);
   const legacy = seed(root, "KebiaoLocal", "legacy course");
   const before = [legacy.main, legacy.backup].map(file => fs.readFileSync(file));
-  const release = await boot(root, {}, "1.14.0");
+  const release = await boot(root, {}, "1.15.0");
   assert.equal(release.userData, path.join(root, standardProfile));
-  assert.equal(JSON.parse(release.call("data-load").json).lessons[0].name, "legacy course");
+  assert.equal(activeLessons(release.call("data-load").json)[0].name, "legacy course");
   assert.ok(release.call("data-list-backups").backups.some(b => b.name === path.basename(legacy.backup) && b.valid));
   assert.deepEqual([legacy.main, legacy.backup].map(file => fs.readFileSync(file)), before);
 });

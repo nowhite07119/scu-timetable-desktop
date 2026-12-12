@@ -38,9 +38,190 @@ SECTIONS.forEach((sec, si) => {
 /* ================= 数据 ================= */
 const STORE_KEY = "kebiao.lessons.v1";
 let lessons = [];      // {id, day, start, end, name, place, weeks}
+let termState = { schemaVersion: 2, activeTermId: "term-default", terms: [] };
 let currentWeek = 1;
 let storageBlocked = false;
 let storageReady = false;
+let termNameDialogResolve = null;
+
+function makeDefaultTerm(lessons = []){
+  const now = new Date().toISOString();
+  return { id: "term-default", name: "默认学期", startDate: "", lessons,
+    createdAt: now, updatedAt: now };
+}
+
+function activeTerm(){
+  return termState.terms.find(term => term.id === termState.activeTermId) || termState.terms[0] || null;
+}
+
+function setTermState(payload){
+  if(!payload || !Array.isArray(payload.terms) || !payload.terms.length) throw new Error("本机课表文件格式不正确");
+  const active = payload.terms.find(term => term.id === payload.activeTermId) || payload.terms[0];
+  if(active.id === "term-default" && !active.startDate){
+    const legacyStart = localStorage.getItem(SEM_KEY);
+    if(/^\d{4}-\d{2}-\d{2}$/.test(legacyStart || "")) active.startDate = legacyStart;
+  }
+  termState = { schemaVersion: 2, activeTermId: active.id, terms: payload.terms };
+  lessons = Array.isArray(active.lessons) ? active.lessons : [];
+  renderTermPicker();
+}
+
+function currentTermStart(){
+  const term = activeTerm();
+  if(term?.startDate) return term.startDate;
+  return localStorage.getItem(`kebiao.semesterStart.v2.${term?.id || "term-default"}`) || "";
+}
+
+function persistTermState(nextLessons = lessons){
+  const now = new Date().toISOString();
+  const terms = termState.terms.length ? termState.terms.map(term =>
+    term.id === termState.activeTermId ? { ...term, lessons: nextLessons, updatedAt: now } : term) : [makeDefaultTerm(nextLessons)];
+  if(!terms.some(term => term.id === termState.activeTermId)) termState.activeTermId = terms[0].id;
+  termState = { schemaVersion: 2, activeTermId: termState.activeTermId, terms };
+  return termState;
+}
+
+function renderTermPicker(){
+  const select = document.getElementById("termSelect");
+  if(!select) return;
+  select.replaceChildren();
+  termState.terms.forEach(term => {
+    const option = document.createElement("option");
+    option.value = term.id;
+    option.textContent = term.name;
+    select.appendChild(option);
+  });
+  select.value = termState.activeTermId;
+  const disabled = termState.terms.length <= 1;
+  const deleteButton = document.getElementById("btnTermDelete");
+  if(deleteButton){
+    deleteButton.disabled = disabled;
+    deleteButton.title = disabled ? "至少保留一个学期，创建另一个学期后才能删除" : "删除当前学期";
+  }
+}
+
+async function switchTerm(id){
+  const next = termState.terms.find(term => term.id === id);
+  if(!next || next.id === termState.activeTermId) return;
+  persistTermState(lessons);
+  const previousId = termState.activeTermId;
+  const previousLessons = lessons;
+  termState.activeTermId = next.id;
+  lessons = Array.isArray(next.lessons) ? next.lessons : [];
+  if(!await saveLessons(lessons)){
+    termState.activeTermId = previousId;
+    lessons = previousLessons;
+    renderTermPicker();
+    return;
+  }
+  courseHistory.clear();
+  currentWeek = todayWeek() || 1;
+  sel.value = currentWeek;
+  renderTermPicker();
+  render();
+}
+
+function requestTermName({ title, initial }){
+  const mask = document.getElementById("termNameMask");
+  const input = document.getElementById("termNameInput");
+  const heading = document.getElementById("termNameTitle");
+  const error = document.getElementById("termNameError");
+  if(!mask || !input || !heading) return Promise.resolve(null);
+  if(termNameDialogResolve) termNameDialogResolve(null);
+  heading.textContent = title;
+  input.value = initial || "";
+  if(error) error.textContent = "";
+  mask.classList.add("on");
+  setTimeout(() => { input.focus(); input.select(); }, 0);
+  return new Promise(resolve => { termNameDialogResolve = resolve; });
+}
+
+function finishTermNameDialog(value = null){
+  if(!termNameDialogResolve) return;
+  const mask = document.getElementById("termNameMask");
+  const resolve = termNameDialogResolve;
+  termNameDialogResolve = null;
+  mask?.classList.remove("on");
+  resolve(value);
+}
+
+function submitTermNameDialog(){
+  const input = document.getElementById("termNameInput");
+  const error = document.getElementById("termNameError");
+  const name = input?.value.trim() || "";
+  if(!name){
+    if(error) error.textContent = "请输入学期名称。";
+    input?.focus();
+    return;
+  }
+  finishTermNameDialog(name.slice(0, 80));
+}
+
+async function createTerm(){
+  const name = await requestTermName({ title: "新建学期", initial: "新学期" });
+  if(!name || !name.trim()) return;
+  const now = new Date().toISOString();
+  const base = `term-${Date.now().toString(36)}`;
+  const term = { id: base, name: name.trim().slice(0, 80), startDate: "", lessons: [], createdAt: now, updatedAt: now };
+  persistTermState(lessons);
+  termState = { ...termState, activeTermId: term.id, terms: [...termState.terms, term] };
+  lessons = [];
+  if(!await saveLessons(lessons)){
+    termState.terms = termState.terms.filter(item => item.id !== term.id);
+    termState.activeTermId = termState.terms[0].id;
+    lessons = termState.terms[0].lessons;
+    renderTermPicker();
+    return;
+  }
+  courseHistory.clear();
+  currentWeek = 1;
+  sel.value = 1;
+  renderTermPicker();
+  render();
+}
+
+async function renameTerm(){
+  const term = activeTerm();
+  if(!term) return;
+  const name = await requestTermName({ title: "重命名学期", initial: term.name });
+  if(!name || !name.trim() || name.trim() === term.name) return;
+  const previous = term.name;
+  term.name = name.trim().slice(0, 80);
+  if(!await saveLessons(lessons)) term.name = previous;
+  renderTermPicker();
+}
+
+async function deleteTerm(){
+  const term = activeTerm();
+  if(!term || termState.terms.length <= 1) return;
+  if(term.lessons.length && !confirm(`删除“${term.name}”及其中的 ${term.lessons.length} 条课程？删除前会自动备份。`)) return;
+  const previous = termState;
+  const replacement = termState.terms.find(item => item.id !== term.id);
+  termState = { ...termState, activeTermId: replacement.id, terms: termState.terms.filter(item => item.id !== term.id) };
+  lessons = replacement.lessons;
+  if(!await saveLessons(lessons)){
+    termState = previous;
+    lessons = term.lessons;
+    renderTermPicker();
+    return;
+  }
+  courseHistory.clear();
+  currentWeek = todayWeek() || 1;
+  sel.value = currentWeek;
+  renderTermPicker();
+  render();
+}
+
+document.getElementById("termSelect")?.addEventListener("change", event => switchTerm(event.target.value));
+document.getElementById("btnTermNew")?.addEventListener("click", createTerm);
+document.getElementById("btnTermRename")?.addEventListener("click", renameTerm);
+document.getElementById("btnTermDelete")?.addEventListener("click", deleteTerm);
+document.getElementById("btnTermNameSave")?.addEventListener("click", submitTermNameDialog);
+document.getElementById("btnTermNameCancel")?.addEventListener("click", () => finishTermNameDialog());
+document.getElementById("btnTermNameClose")?.addEventListener("click", () => finishTermNameDialog());
+document.getElementById("termNameInput")?.addEventListener("keydown", event => {
+  if(event.key === "Enter") submitTermNameDialog();
+});
 const courseHistory = KebiaoHistory.createHistory({
   read: () => lessons,
   write: saveLessons,
@@ -54,8 +235,9 @@ async function loadLessons(){
       const disk = await window.kebiaoAPI.loadData();
       if(disk && disk.ok){
         const payload = JSON.parse(disk.json);
-        if(!Array.isArray(payload.lessons)) throw new Error("本机课表文件格式不正确");
-        lessons = payload.lessons;
+        if(Array.isArray(payload.terms)) setTermState(payload);
+        else if(Array.isArray(payload.lessons)) setTermState({ schemaVersion: 2, activeTermId: "term-default", terms: [makeDefaultTerm(payload.lessons)] });
+        else throw new Error("本机课表文件格式不正确");
         try{ localStorage.setItem(STORE_KEY, JSON.stringify(lessons)); }catch(e){}
         return;
       }
@@ -71,6 +253,8 @@ async function loadLessons(){
     const saved = raw ? JSON.parse(raw) : [];
     lessons = Array.isArray(saved) ? saved : [];
   }catch(e){ lessons = []; }
+  termState = { schemaVersion: 2, activeTermId: "term-default", terms: [makeDefaultTerm(lessons)] };
+  renderTermPicker();
   if(window.kebiaoAPI?.saveData && !storageBlocked && lessons.length){
     if(await saveLessons()) showToast("已将旧版本地课表迁移到安全存储。");
   }
@@ -80,7 +264,7 @@ async function saveLessons(next = lessons){
     showToast("存储已锁定以保护无法读取的课表文件；请先恢复或备份数据。");
     return false;
   }
-  const json = JSON.stringify({ schemaVersion: 1, lessons: next });
+  const json = JSON.stringify(persistTermState(next));
   if(window.kebiaoAPI && window.kebiaoAPI.saveData){
     try{
       const result = await window.kebiaoAPI.saveData(json);
@@ -257,7 +441,7 @@ function render(){
 
   updateTip();
   syncWeekNav();
-  if(window.kebiaoAPI?.widgetContext) window.kebiaoAPI.widgetContext({ week: currentWeek, semester: localStorage.getItem(SEM_KEY) || "", times: PERIOD_TIMES });
+  if(window.kebiaoAPI?.widgetContext) window.kebiaoAPI.widgetContext({ week: currentWeek, semester: currentTermStart(), times: PERIOD_TIMES });
 }
 
 function WEEK_TEXT(w){ return w ? (w + (/(周|week)/.test(w) ? "" : "周")) : "每周"; }
@@ -1075,7 +1259,7 @@ document.getElementById("fileInput").addEventListener("change", async ev => {
 const SEM_KEY = "kebiao.semesterStart.v1";
 
 function getSemesterStart(){
-  const v = localStorage.getItem(SEM_KEY);
+  const v = currentTermStart();
   if(!v) return null;
   const d = new Date(v + "T00:00:00");
   return isNaN(d.getTime()) ? null : d;
@@ -1105,18 +1289,28 @@ document.getElementById("btnSemester").addEventListener("click", () => {
   semMask.classList.add("on");
 });
 
-document.getElementById("btnSemSave").addEventListener("click", () => {
+document.getElementById("btnSemSave").addEventListener("click", async () => {
   const v = document.getElementById("fSemester").value;
-  if(v){
-    localStorage.setItem(SEM_KEY, v);
-  }else{
-    localStorage.removeItem(SEM_KEY);
+  const term = activeTerm();
+  if(term){
+    term.startDate = v || "";
+    term.updatedAt = new Date().toISOString();
+    if(!await saveLessons(lessons)) return;
   }
+  if(v) localStorage.setItem(`kebiao.semesterStart.v2.${term?.id || "term-default"}`, v);
+  else localStorage.removeItem(`kebiao.semesterStart.v2.${term?.id || "term-default"}`);
   semMask.classList.remove("on");
   applyCurrentWeek();
 });
 
-document.getElementById("btnSemClear").addEventListener("click", () => {
+document.getElementById("btnSemClear").addEventListener("click", async () => {
+  const term = activeTerm();
+  if(term){
+    term.startDate = "";
+    term.updatedAt = new Date().toISOString();
+    if(!await saveLessons(lessons)) return;
+  }
+  localStorage.removeItem(`kebiao.semesterStart.v2.${term?.id || "term-default"}`);
   localStorage.removeItem(SEM_KEY);
   document.getElementById("fSemester").value = "";
   semMask.classList.remove("on");
@@ -1164,6 +1358,7 @@ sel.addEventListener("change", () => { currentWeek = +sel.value; render(); });
 
 /* ================= 关闭弹窗 ================= */
 function dismissMask(mask){
+  if(mask.id === "termNameMask") finishTermNameDialog();
   if(mask === importMask) importSession++;
   mask.classList.remove("on");
 }

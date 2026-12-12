@@ -10,7 +10,7 @@ Includes a system tray, desktop widget, local reminders, backups, and ICS export
 | --- | --- | --- |
 | ![课表主界面](screenshots/timetable-main.png) | ![桌面悬浮窗](screenshots/timetable-widget.png) | ![导入预览](screenshots/import-preview.png) |
 
-`1.14.0` adds safe manual deletion for individual local backups and common keyboard shortcuts.
+`1.15.0` is the Windows release for multi-term timetable storage. It keeps the existing formal data profile so courses, backups, and widget position from the previous formal version remain available. The build includes local term switching and v1-to-v2 migration; cloud sync is not included.
 
 ## 下载与使用
 
@@ -18,11 +18,11 @@ Includes a system tray, desktop widget, local reminders, backups, and ICS export
 2. 整个解压，首次双击 `启动我的课表.cmd`；不要单独移动 EXE。
 3. 空课表可直接导入 PDF / 截图、从教务读取，或手动添加；已有课程时在工具栏「导入」选择来源。PDF 或截图在本机识别，导入前核对星期、节次、周次和地点。
 4. 点击「桌面课表」打开悬浮窗。拖动顶栏中间的把手；右键课程区域或点击 `⋯` 打开窗口菜单。窗口会记住位置和大小，也可从系统托盘重置。顶栏左侧滚轮换周、双击打开主窗口。关闭主窗口后程序会收进托盘，提醒继续运行。
-5. 在「设置 → 数据备份」中可以查看、恢复或删除单个本机备份。删除前会要求确认，删除不会修改当前课表。
+5. 在顶部「学期」选择当前学期，也可以新建、重命名或删除学期；删除含课程的学期会先确认。<br>在「设置 → 数据备份」中可以查看、恢复或删除单个本机备份。删除前会要求确认，删除不会修改当前课表。
 
 详细步骤见 [使用说明](使用说明.txt)，版本变化见 [变更记录](CHANGELOG.md)。
 
-**从 1.12.0 升级：**正式版沿用原来的课表、备份和悬浮窗位置，无需重新导入。建议先备份并导出一份 JSON，再从托盘退出旧版。`1.13.0-dev.1` 的独立测试数据不会自动带入。
+**从旧正式版升级：**1.15.0 沿用原来的正式课表、备份和悬浮窗位置，无需重新导入。建议先备份并导出一份 JSON，再从托盘退出旧版。开发测试版的独立数据不会自动带入。
 
 ## 教务读取与隐私
 

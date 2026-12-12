@@ -448,7 +448,12 @@ ipcMain.on("widget-context", (event, context) => {
 ipcMain.handle("widget-data", (event) => {
   if (event.sender !== widgetWin?.webContents || !courseStore) return null;
   const response = courseStore.load();
-  try { return { lessons: response.ok ? JSON.parse(response.json).lessons : [], ...widgetContext }; }
+  try {
+    if (!response.ok) return { lessons: [], ...widgetContext };
+    const payload = JSON.parse(response.json);
+    const term = payload.terms?.find(item => item.id === payload.activeTermId);
+    return { lessons: term?.lessons || payload.lessons || [], ...widgetContext };
+  }
   catch (_) { return null; }
 });
 

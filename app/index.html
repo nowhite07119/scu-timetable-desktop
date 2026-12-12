@@ -38,6 +38,11 @@
   }
   header h1{font-size:17px;font-weight:600;letter-spacing:.5px}
   header .spacer{flex:1}
+  .term-picker{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.14);padding:5px 8px;border-radius:8px;font-size:12px}
+  .term-picker select{max-width:160px;background:transparent;border:none;color:#fff;font:inherit;outline:none;cursor:pointer}
+  .term-picker select option{color:var(--ink);background:#fff}
+  .term-action{width:24px;height:24px;border:1px solid rgba(255,255,255,.35);border-radius:5px;background:transparent;color:#fff;font-size:15px;line-height:1;padding:0}
+  .term-action:hover{background:rgba(255,255,255,.25)}
   .week-picker{
     display:flex;align-items:center;gap:8px;
     background:rgba(255,255,255,.14);padding:5px 12px;border-radius:8px;font-size:13px;
@@ -219,6 +224,9 @@
   .field input:focus,.field select:focus,.field textarea:focus{border-color:var(--red)}
   .field textarea{min-height:150px;resize:vertical;line-height:1.7;font-size:12.5px}
   .field .tip{font-size:11.5px;color:#9aa0ac;margin-top:5px;line-height:1.6}
+  .term-name-dialog .body{padding-bottom:8px}
+  .term-name-dialog .field{margin-bottom:0}
+  .term-name-dialog .error{min-height:18px;margin-top:7px;color:var(--red);font-size:11.5px}
   .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
   .primary{
     background:var(--red);border:none;color:#fff;padding:8px 20px;
@@ -272,6 +280,13 @@
 <header>
   <h1>我的课表</h1>
   <div class="spacer"></div>
+  <div class="term-picker" title="切换当前学期">
+    <span>学期</span>
+    <select id="termSelect" aria-label="当前学期"></select>
+    <button class="term-action" id="btnTermNew" type="button" aria-label="新建学期" title="新建学期">+</button>
+    <button class="term-action" id="btnTermRename" type="button" aria-label="重命名学期" title="重命名学期">✎</button>
+    <button class="term-action" id="btnTermDelete" type="button" aria-label="删除学期" title="删除当前学期">−</button>
+  </div>
   <div class="week-picker">
     <span>教学周</span>
     <button class="wk-nav" id="weekPrev" title="上一周" aria-label="上一周">‹</button>
@@ -383,6 +398,24 @@
   </div>
 </div>
 <input type="file" id="bgInput" accept="image/*" style="display:none">
+
+<!-- ============ 学期名称弹窗 ============ -->
+<div class="mask" id="termNameMask">
+  <div class="modal term-name-dialog" style="width:400px">
+    <h3><span id="termNameTitle">新建学期</span><span class="x" id="btnTermNameClose" role="button" tabindex="0" aria-label="关闭">✕</span></h3>
+    <div class="body">
+      <div class="field">
+        <label for="termNameInput">学期名称</label>
+        <input id="termNameInput" maxlength="80" autocomplete="off" placeholder="如 2026-2027 秋季学期">
+        <div class="error" id="termNameError" aria-live="polite"></div>
+      </div>
+    </div>
+    <div class="foot">
+      <button class="plain" id="btnTermNameCancel">取消</button>
+      <button class="primary" id="btnTermNameSave">确定</button>
+    </div>
+  </div>
+</div>
 
 <!-- ============ 学期设置弹窗 ============ -->
 <div class="mask" id="semMask">

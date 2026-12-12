@@ -93,7 +93,7 @@
       }
     });
 
-    const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//SCU Timetable Desktop//1.10.0//ZH-CN",
+    const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//SCU Timetable Desktop//1.15.0//ZH-CN",
       "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:我的课表", "X-WR-TIMEZONE:Asia/Shanghai",
       ...events.flat(), "END:VCALENDAR"];
     return { text: lines.map(foldLine).join("\r\n") + "\r\n", events: events.length, issues };

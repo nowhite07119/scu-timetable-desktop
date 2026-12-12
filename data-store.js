@@ -3,7 +3,9 @@
 const fs = require("fs");
 const path = require("path");
 
-const CURRENT_SCHEMA_VERSION = 1;
+const CURRENT_SCHEMA_VERSION = 2;
+const MAX_LESSONS = 500;
+const MAX_TERMS = 32;
 const BACKUP_NAME_RE = /^kebiao-[A-Za-z0-9-]+\.json$/;
 
 function createCourseStore(directory, options = {}) {
@@ -30,18 +32,92 @@ function createCourseStore(directory, options = {}) {
     for (const entry of names.slice(maxBackups)) fs.unlinkSync(path.join(backupDir, entry.name));
   }
 
+  function normalizeDate(value, field, required = false) {
+    if (value == null || value === "") {
+      if (required) throw new Error(`${field}不能为空`);
+      return "";
+    }
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}(?:T[^\s]+)?$/.test(value)) {
+      throw new Error(`${field}格式不正确`);
+    }
+    return value;
+  }
+
+  function normalizeTerm(term, index) {
+    if (!term || typeof term !== "object" || Array.isArray(term)) {
+      throw new Error(`第 ${index + 1} 个学期格式不正确`);
+    }
+    if (typeof term.id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(term.id)) {
+      throw new Error(`第 ${index + 1} 个学期 ID 不正确`);
+    }
+    if (typeof term.name !== "string" || !term.name.trim() || term.name.length > 80) {
+      throw new Error(`第 ${index + 1} 个学期名称不正确`);
+    }
+    if (!Array.isArray(term.lessons)) throw new Error(`第 ${index + 1} 个学期课程数据不正确`);
+    normalizeDate(term.startDate, `第 ${index + 1} 个学期的起始日期`);
+    normalizeDate(term.createdAt, `第 ${index + 1} 个学期的创建时间`);
+    normalizeDate(term.updatedAt, `第 ${index + 1} 个学期的更新时间`);
+    return {
+      id: term.id,
+      name: term.name.trim(),
+      startDate: term.startDate || "",
+      lessons: term.lessons,
+      createdAt: term.createdAt || new Date().toISOString(),
+      updatedAt: term.updatedAt || new Date().toISOString(),
+    };
+  }
+
+  function normalizeV2(payload) {
+    if (!Array.isArray(payload.terms) || payload.terms.length === 0) {
+      throw new Error("至少需要一个学期");
+    }
+    if (payload.terms.length > MAX_TERMS) throw new Error(`学期数量超过 ${MAX_TERMS} 个限制`);
+    if (typeof payload.activeTermId !== "string" || !payload.activeTermId) {
+      throw new Error("当前学期未指定");
+    }
+    const terms = payload.terms.map(normalizeTerm);
+    const ids = new Set(terms.map(term => term.id));
+    if (ids.size !== terms.length) throw new Error("学期 ID 不能重复");
+    if (!ids.has(payload.activeTermId)) throw new Error("当前学期不存在");
+    const lessonCount = terms.reduce((total, term) => total + term.lessons.length, 0);
+    if (lessonCount > MAX_LESSONS) throw new Error(`课程数量超过 ${MAX_LESSONS} 条限制`);
+    return {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      activeTermId: payload.activeTermId,
+      terms,
+    };
+  }
+
+  function migrateV1(payload) {
+    if (!Array.isArray(payload.lessons)) throw new Error("课程数据格式不正确");
+    if (payload.lessons.length > MAX_LESSONS) throw new Error(`课程数量超过 ${MAX_LESSONS} 条限制`);
+    const now = new Date().toISOString();
+    return {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      activeTermId: "term-default",
+      terms: [{
+        id: "term-default",
+        name: "默认学期",
+        startDate: "",
+        lessons: payload.lessons,
+        createdAt: now,
+        updatedAt: now,
+      }],
+    };
+  }
+
   function normalizePayload(payload) {
-    if (!payload || typeof payload !== "object" || Array.isArray(payload) || !Array.isArray(payload.lessons)) {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
       throw new Error("课程数据格式不正确");
     }
-    if (payload.lessons.length > 500) throw new Error("课程数量超过 500 条限制");
     const version = payload.schemaVersion ?? payload.version ?? 0;
     if (!Number.isInteger(version) || version < 0 || version > CURRENT_SCHEMA_VERSION) {
       throw new Error(`不支持的数据版本：${version}`);
     }
+    const migrated = version < CURRENT_SCHEMA_VERSION;
     return {
-      payload: { schemaVersion: CURRENT_SCHEMA_VERSION, lessons: payload.lessons },
-      migrated: payload.schemaVersion !== CURRENT_SCHEMA_VERSION,
+      payload: version >= 2 ? normalizeV2(payload) : migrateV1(payload),
+      migrated,
     };
   }
 
@@ -83,9 +159,6 @@ function createCourseStore(directory, options = {}) {
     let normalized;
     try { normalized = normalizePayload(payload).payload; }
     catch (error) { return { ok: false, error: error.message }; }
-    if (normalized.lessons.length > 500) {
-      return { ok: false, error: "课程数据结构不正确" };
-    }
     try {
       if (fs.existsSync(dataFile)) createBackup("daily");
       atomicWrite(dataFile, JSON.stringify(normalized, null, 2));
