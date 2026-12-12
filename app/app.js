@@ -161,6 +161,7 @@ function weekMatches(lesson, week){
 const grid = document.getElementById("grid");
 
 function render(){
+  document.getElementById("emptyStart").hidden = !storageReady || storageBlocked || lessons.length !== 0;
   grid.innerHTML = "";
 
   // 表头
@@ -357,6 +358,8 @@ document.getElementById("btnDelete").addEventListener("click", async () => {
 
 /* ================= 导入 ================= */
 const importMask = document.getElementById("importMask");
+let importSession = 0;
+let ocrInProgress = false;
 let parsedRows = [];
 let importIssues = [];
 const IMPORT_BACKUP_KEY = "kebiao.import.backup.v1";
@@ -367,10 +370,13 @@ function allowReplace(allowed){
   if(!allowed) mode.value = "merge";
 }
 
-document.getElementById("btnImport").addEventListener("click", () => {
+function openImport(){
+  importSession++;
   document.getElementById("importText").value = "";
   document.getElementById("preview").style.display = "none";
   document.getElementById("parseStat").textContent = "";
+  document.getElementById("importIssuesPanel").replaceChildren();
+  document.getElementById("importIssuesPanel").hidden = true;
   parsedRows = [];
   importIssues = [];
   document.getElementById("onlyIssues").checked = false;
@@ -378,8 +384,16 @@ document.getElementById("btnImport").addEventListener("click", () => {
   document.getElementById("importMode").value = "merge";
   allowReplace(true);
   importMask.classList.add("on");
+}
+
+document.getElementById("btnImport").addEventListener("click", () => {
+  openImport();
   setTimeout(() => document.getElementById("importText").focus(), 50);
 });
+document.getElementById("btnEmptyOcr").addEventListener("click", () => {
+  document.getElementById("ocrInput").click();
+});
+document.getElementById("btnEmptyAdd").addEventListener("click", () => openEdit(null));
 
 // 逐「词」识别，比整行正则稳：地点里带"楼/座/号"也能完整吃进去
 const PLACE_KEY = /[楼室馆厅苑舍号座]|校区|教室|操场/;
@@ -606,17 +620,22 @@ document.getElementById("importText").addEventListener("input", () => {
 document.getElementById("importMode").addEventListener("change", updateStat);
 document.getElementById("onlyIssues").addEventListener("change", applyIssueFilter);
 
-document.getElementById("btnSchoolImport").addEventListener("click", async () => {
+async function startSchoolImport(){
   if(!window.kebiaoAPI?.openSchoolWindow){ showToast("教务网页读取仅在桌面版提供。"); return; }
-  const result = await window.kebiaoAPI.openSchoolWindow();
-  if(!result?.ok) showToast("无法打开教务网页窗口。");
-});
+  try{
+    const result = await window.kebiaoAPI.openSchoolWindow();
+    if(result?.ok) return;
+  }catch(e){}
+  showToast("无法打开教务网页窗口。");
+}
+document.getElementById("btnSchoolImport").addEventListener("click", startSchoolImport);
+document.getElementById("btnEmptySchool").addEventListener("click", startSchoolImport);
 document.getElementById("btnWidget").addEventListener("click", async () => {
   const result = await window.kebiaoAPI?.openWidget?.();
   if(!result?.ok) showToast("无法打开桌面悬浮窗。");
 });
 window.kebiaoAPI?.onSchoolResult?.(result => {
-  importMask.classList.add("on");
+  if(!importMask.classList.contains("on")) openImport();
   showStructuredImport(result, "川大教务网页");
   showToast(`已读取 ${result.lessons.length} 条安排，请核对预览和提示。`);
 });
@@ -885,6 +904,7 @@ document.getElementById("ocrInput").addEventListener("change", async ev => {
   const f = ev.target.files[0];
   ev.target.value = "";
   if(!f) return;
+  if(!importMask.classList.contains("on")) openImport();
 
   const stat = document.getElementById("parseStat");
   if(!(window.kebiaoAPI && window.kebiaoAPI.ocrFile)){
@@ -905,6 +925,10 @@ async function runClipboardOcr(){
 }
 
 async function previewOcr(read, label){
+  if(ocrInProgress){ showToast("上一项识别尚未完成，请稍后重试。"); return; }
+  ocrInProgress = true;
+  const session = importSession;
+  const active = () => session === importSession && importMask.classList.contains("on");
   const stat = document.getElementById("parseStat");
   const button = document.getElementById("btnImage");
   const commit = document.getElementById("btnParse");
@@ -913,7 +937,7 @@ async function previewOcr(read, label){
   stat.textContent = "正在本机识别…";
   try{
     const result = await read();
-    if(!importMask.classList.contains("on")) return;
+    if(!active()) return;
     if(!result?.ok){ stat.textContent = "识别失败：" + (result?.error || "识别组件未返回结果"); return; }
     const issues = ["请先对照原件核对星期、节次、周次、教室及课程总数，再确认导入。", ...result.issues];
     if(result.lessons.length){
@@ -926,8 +950,9 @@ async function previewOcr(read, label){
       stat.textContent = "未识别出可确认的课程 · " + label;
     }
   }catch(e){
-    stat.textContent = "识别失败，请换用原始 PDF 或较清晰的截图重试。";
+    if(active()) stat.textContent = "识别失败，请换用原始 PDF 或较清晰的截图重试。";
   }finally{
+    ocrInProgress = false;
     button.disabled = false;
     commit.disabled = false;
   }
@@ -1138,14 +1163,18 @@ document.getElementById("weekNext").addEventListener("click", () => setWeek(curr
 sel.addEventListener("change", () => { currentWeek = +sel.value; render(); });
 
 /* ================= 关闭弹窗 ================= */
+function dismissMask(mask){
+  if(mask === importMask) importSession++;
+  mask.classList.remove("on");
+}
 document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => {
-  document.querySelectorAll(".mask.on").forEach(m => m.classList.remove("on"));
+  document.querySelectorAll(".mask.on").forEach(dismissMask);
 }));
 document.querySelectorAll(".mask").forEach(m => m.addEventListener("click", e => {
-  if(e.target === m) m.classList.remove("on");
+  if(e.target === m) dismissMask(m);
 }));
 document.addEventListener("keydown", e => {
-  if(e.key === "Escape") document.querySelectorAll(".mask.on").forEach(m => m.classList.remove("on"));
+  if(e.key === "Escape") document.querySelectorAll(".mask.on").forEach(dismissMask);
   if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey){
     const target = e.target;
     const editable = target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || "");

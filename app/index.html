@@ -68,6 +68,9 @@
 
   /* ---------- 课表主体 ---------- */
   .board{flex:1;overflow:auto;padding:18px 22px 22px}
+  .empty-start:not([hidden]){display:flex;justify-content:space-between;align-items:center;gap:12px 24px;flex-wrap:wrap;padding:0 0 14px;margin-bottom:14px;border-bottom:1px solid rgba(110,120,113,.25)}
+  .empty-start h2{font-size:16px;margin:0}
+  .empty-start-actions{display:flex;gap:8px;flex-wrap:wrap}
   .grid{
     display:grid;
     grid-template-columns:56px 92px repeat(7,minmax(104px,1fr));
@@ -287,6 +290,14 @@
 </div>
 
 <div class="board">
+  <section class="empty-start" id="emptyStart" aria-labelledby="emptyStartTitle" hidden>
+    <h2 id="emptyStartTitle">还没有课程</h2>
+    <div class="empty-start-actions">
+      <button class="primary" id="btnEmptyOcr" type="button">导入 PDF / 截图</button>
+      <button class="plain" id="btnEmptySchool" type="button">从教务读取</button>
+      <button class="plain" id="btnEmptyAdd" type="button">手动添加</button>
+    </div>
+  </section>
   <div class="grid" id="grid"></div>
   <div id="scheduleReview"></div>
   <p class="empty-tip" id="tip">共 5 大节 / 12 小节 · 点击任意空格添加课程</p>

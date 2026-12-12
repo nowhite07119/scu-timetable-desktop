@@ -6,9 +6,12 @@ const os = require("os");
 const { spawn } = require("child_process");
 const { createCourseStore } = require("./data-store");
 const { migrateLegacyCourseData } = require("./user-data-migration");
+const { validBounds, minimumWidgetSize, fitWidgetBounds } = require("./widget-bounds");
 const { parsePages } = require("./ocr-layout");
 const { parseImportJson } = require("./app/import-core");
 const { isSchoolUrl, navigationUrl, TEACHING_LOGIN, TEACHING_TIMETABLE } = require("./app/school-policy");
+const appVersion = require("./package.json").version;
+const developmentBuild = /-dev(?:\.|$)/.test(appVersion);
 
 function ocrDir() {
   return app.isPackaged
@@ -19,6 +22,8 @@ function ocrDir() {
 let win = null;
 let schoolWin = null;
 let widgetWin = null;
+let widgetBounds = null;
+let widgetSaveTimer = null;
 let schoolGuest = null;
 let allowSchoolHttp = false;
 let schoolNavigationPending = false;
@@ -28,8 +33,9 @@ let tray = null;
 let isQuitting = false;
 
 app.setName("KebiaoLocal");
-app.setAppUserModelId("com.nowhite07119.kebiao");
-app.setPath("userData", process.env.KEBIAO_USER_DATA_DIR || path.join(app.getPath("appData"), "KebiaoLocal-Test-1.9.1"));
+app.setAppUserModelId(developmentBuild ? "com.nowhite07119.kebiao.dev" : "com.nowhite07119.kebiao");
+const dataProfile = developmentBuild ? `KebiaoLocal-${appVersion}` : "KebiaoLocal-Test-1.9.1";
+app.setPath("userData", process.env.KEBIAO_USER_DATA_DIR || path.join(app.getPath("appData"), dataProfile));
 
 function createWindow(options = {}) {
   if (win && !win.isDestroyed()) {
@@ -133,18 +139,100 @@ function openSchoolWindow() {
   schoolWin.on("closed", () => { schoolWin = null; schoolGuest = null; allowSchoolHttp = false; });
 }
 
+function widgetBoundsFile() {
+  return path.join(app.getPath("userData"), "widget-bounds.json");
+}
+
+function loadWidgetBounds() {
+  try {
+    const file = widgetBoundsFile();
+    if (fs.statSync(file).size > 1024) return null;
+    const bounds = JSON.parse(fs.readFileSync(file, "utf8"));
+    return validBounds(bounds) ? bounds : null;
+  } catch (_) { return null; }
+}
+
+function saveWidgetBounds(bounds) {
+  if (!validBounds(bounds)) return;
+  widgetBounds = bounds;
+  const file = widgetBoundsFile();
+  const temp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(temp, JSON.stringify(bounds));
+    fs.renameSync(temp, file);
+  } catch (_) {
+    try { fs.unlinkSync(temp); } catch (_) {}
+  }
+}
+
+function widgetWorkArea(bounds) {
+  if (validBounds(bounds)) return screen.getDisplayMatching(bounds).workArea;
+  if (win && !win.isDestroyed()) return screen.getDisplayMatching(win.getNormalBounds()).workArea;
+  return screen.getPrimaryDisplay().workArea;
+}
+
+function applyWidgetBounds(area, desired) {
+  const bounds = fitWidgetBounds(area, desired);
+  const min = minimumWidgetSize(area);
+  const current = widgetWin.getBounds();
+  widgetWin.setMinimumSize(min.width, min.height);
+  if (Object.keys(bounds).some(key => bounds[key] !== current[key])) widgetWin.setBounds(bounds);
+  return bounds;
+}
+
+function ensureWidgetVisible() {
+  if (!widgetWin || widgetWin.isDestroyed() || widgetWin.isMinimized() || widgetWin.isMaximized()) return;
+  const current = widgetWin.getBounds();
+  applyWidgetBounds(widgetWorkArea(current), current);
+}
+
+function resetWidgetBounds() {
+  clearTimeout(widgetSaveTimer);
+  const area = widgetWorkArea(null);
+  if (widgetWin && !widgetWin.isDestroyed()) {
+    if (widgetWin.isMinimized()) widgetWin.restore();
+    if (widgetWin.isMaximized()) widgetWin.unmaximize();
+    saveWidgetBounds(applyWidgetBounds(area, null));
+    widgetWin.show();
+    widgetWin.focus();
+  } else {
+    saveWidgetBounds(fitWidgetBounds(area, null));
+  }
+}
+
 function openWidget() {
-  if (widgetWin && !widgetWin.isDestroyed()) { widgetWin.show(); widgetWin.focus(); return; }
-  const area = screen.getDisplayMatching(win?.getBounds() || screen.getPrimaryDisplay().workArea).workArea;
-  const height = Math.min(680, area.height - 48);
-  widgetWin = new BrowserWindow({ width: 420, height, x: area.x + area.width - 444, y: area.y + 24,
-    minWidth: 360, minHeight: 400, resizable: true, icon: path.join(__dirname, "app", "app.ico"),
+  if (widgetWin && !widgetWin.isDestroyed()) {
+    if (widgetWin.isMinimized()) widgetWin.restore();
+    ensureWidgetVisible();
+    widgetWin.show();
+    widgetWin.focus();
+    return;
+  }
+  const area = widgetWorkArea(widgetBounds);
+  const min = minimumWidgetSize(area);
+  widgetWin = new BrowserWindow({ ...fitWidgetBounds(area, widgetBounds),
+    minWidth: min.width, minHeight: min.height, resizable: true, icon: path.join(__dirname, "app", "app.ico"),
     title: "我的课表 · 桌面悬浮窗", alwaysOnTop: true, autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true,
       nodeIntegration: false, sandbox: true } });
   widgetWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   widgetWin.webContents.on("will-navigate", event => event.preventDefault());
   widgetWin.loadFile(path.join(__dirname, "app", "widget.html"));
+  const remember = () => {
+    clearTimeout(widgetSaveTimer);
+    widgetSaveTimer = setTimeout(() => {
+      if (widgetWin && !widgetWin.isDestroyed()) saveWidgetBounds(widgetWin.getNormalBounds());
+    }, 250);
+  };
+  widgetWin.on("move", remember);
+  widgetWin.on("resize", remember);
+  widgetWin.on("restore", ensureWidgetVisible);
+  widgetWin.on("unmaximize", ensureWidgetVisible);
+  widgetWin.on("close", () => {
+    clearTimeout(widgetSaveTimer);
+    saveWidgetBounds(widgetWin.getNormalBounds());
+  });
   widgetWin.on("closed", () => { widgetWin = null; });
 }
 
@@ -162,15 +250,15 @@ function createTray() {
   const icon = path.join(__dirname, "app", "app.ico");
   tray = new Tray(icon);
   tray.setToolTip("我的课表");
-  const startup = app.getLoginItemSettings().openAtLogin;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "打开我的课表", click: focusExistingWindow },
     { label: "打开桌面悬浮窗", click: () => { focusExistingWindow(); openWidget(); } },
+    { label: "重置悬浮窗位置", click: resetWidgetBounds },
     { type: "separator" },
-    ...(process.platform === "win32" ? [{
+    ...(process.platform === "win32" && !developmentBuild ? [{
       label: "开机启动",
       type: "checkbox",
-      checked: startup,
+      checked: app.getLoginItemSettings().openAtLogin,
       click: item => app.setLoginItemSettings({
         openAtLogin: item.checked,
         path: process.execPath,
@@ -368,13 +456,16 @@ if (!gotTheLock) {
 
   app.whenReady().then(() => {
     const courseDataDir = path.join(app.getPath("userData"), "course-data");
-    if (!process.env.KEBIAO_USER_DATA_DIR) {
+    if (!developmentBuild && !process.env.KEBIAO_USER_DATA_DIR) {
       const legacyDataDir = path.join(app.getPath("appData"), "KebiaoLocal", "course-data");
       const migration = migrateLegacyCourseData(legacyDataDir, courseDataDir);
       if (migration.migrated) console.info("Legacy timetable data copied to the current profile.");
       else if (migration.reason === "copy-failed") console.error("Legacy timetable data migration failed.");
     }
     courseStore = createCourseStore(courseDataDir);
+    widgetBounds = loadWidgetBounds();
+    screen.on("display-removed", ensureWidgetVisible);
+    screen.on("display-metrics-changed", ensureWidgetVisible);
     createTray();
     ipcMain.handle("read-schedule-clipboard", (event) => {
       if (!win || event.sender !== win.webContents || !win.isFocused()) {

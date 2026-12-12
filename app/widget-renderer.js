@@ -56,6 +56,21 @@ async function refresh() {
   render();
 }
 select.addEventListener("change", render);
+const weekHeading = document.getElementById("weekHeading");
+let lastWheelChange = -Infinity;
+weekHeading.addEventListener("wheel", event => {
+  if (!data || event.ctrlKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+  const current = displayWeek();
+  if (!Number.isInteger(current)) return;
+  event.preventDefault();
+  const next = Math.min(52, Math.max(1, current + Math.sign(event.deltaY)));
+  const now = Date.now();
+  if (next === current || now - lastWheelChange < 160) return;
+  lastWheelChange = now;
+  select.value = String(next);
+  render();
+}, { passive: false });
+weekHeading.addEventListener("dblclick", () => window.kebiaoAPI.focusMain());
 document.getElementById("pin").addEventListener("click", async event => {
   const button = event.currentTarget;
   button.disabled = true;
