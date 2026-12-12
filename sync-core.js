@@ -168,15 +168,34 @@ function planMerge(localInput, incomingInput) {
   };
 }
 
-function mergePreservingConflicts(plan) {
+function mergeWithDecisions(plan, decisions = {}) {
   const terms = clone(plan.local.terms);
   const ids = new Set(terms.map(term => term.id));
+  const createdTermIds = [];
+  const replacedTermIds = [];
+  const skippedTermIds = [];
   for (const term of plan.additions) {
     if (ids.has(term.id)) continue;
     terms.push(clone(term));
     ids.add(term.id);
   }
   for (const conflict of plan.conflicts) {
+    const choice = decisions[conflict.incoming.id] || "copy";
+    if (choice === "local") {
+      skippedTermIds.push(conflict.incoming.id);
+      continue;
+    }
+    if (choice === "incoming") {
+      const index = terms.findIndex(term => term.id === conflict.local.id);
+      if (index >= 0) {
+        const replacement = clone(conflict.incoming);
+        replacement.id = conflict.local.id;
+        replacement.createdAt = conflict.local.createdAt;
+        terms[index] = replacement;
+        replacedTermIds.push(replacement.id);
+        continue;
+      }
+    }
     const base = `${conflict.incoming.id}-sync-${shortHash(fingerprintTerm(conflict.incoming))}`;
     let id = base.slice(0, 64);
     let suffix = 2;
@@ -188,10 +207,20 @@ function mergePreservingConflicts(plan) {
     copy.updatedAt = nowIso();
     terms.push(copy);
     ids.add(id);
+    createdTermIds.push(id);
   }
   if (terms.length > MAX_TERMS) throw new Error(`合并后学期数量超过 ${MAX_TERMS} 个限制`);
   if (terms.reduce((total, term) => total + term.lessons.length, 0) > MAX_LESSONS) throw new Error(`合并后课程数量超过 ${MAX_LESSONS} 条限制`);
-  return { schemaVersion: 2, activeTermId: plan.local.activeTermId, terms };
+  return {
+    state: { schemaVersion: 2, activeTermId: plan.local.activeTermId, terms },
+    createdTermIds,
+    replacedTermIds,
+    skippedTermIds,
+  };
+}
+
+function mergePreservingConflicts(plan) {
+  return mergeWithDecisions(plan).state;
 }
 
 const api = {
@@ -202,6 +231,7 @@ const api = {
   createSyncPackage,
   fingerprintTerm,
   planMerge,
+  mergeWithDecisions,
   mergePreservingConflicts,
 };
 

@@ -121,6 +121,17 @@ function createCourseStore(directory, options = {}) {
     };
   }
 
+  function summarizePayload(payload) {
+    const terms = Array.isArray(payload?.terms) ? payload.terms : [];
+    const active = terms.find(term => term.id === payload.activeTermId) || terms[0];
+    return {
+      schemaVersion: payload.schemaVersion || CURRENT_SCHEMA_VERSION,
+      termCount: terms.length,
+      lessonCount: terms.reduce((total, term) => total + term.lessons.length, 0),
+      activeTermName: active?.name || "",
+    };
+  }
+
   function createBackup(label = "daily") {
     if (!fs.existsSync(dataFile)) return { ok: true, skipped: true };
     fs.mkdirSync(backupDir, { recursive: true });
@@ -128,9 +139,13 @@ function createCourseStore(directory, options = {}) {
     const date = new Date().toISOString().slice(0, 10);
     const suffix = label === "daily" ? date : `${label}-${stamp}`;
     const backupFile = path.join(backupDir, `kebiao-${suffix}.json`);
-    if (!fs.existsSync(backupFile)) atomicWrite(backupFile, fs.readFileSync(dataFile, "utf8"));
+    const contents = fs.readFileSync(dataFile, "utf8");
+    if (!fs.existsSync(backupFile)) atomicWrite(backupFile, contents);
     pruneBackups();
-    return { ok: true, path: backupFile };
+    let summary = null;
+    try { summary = summarizePayload(normalizePayload(JSON.parse(contents)).payload); } catch (_) {}
+    const stat = fs.statSync(backupFile);
+    return { ok: true, path: backupFile, name: path.basename(backupFile), label, modifiedAt: stat.mtime.toISOString(), summary };
   }
 
   function load() {
@@ -176,8 +191,12 @@ function createCourseStore(directory, options = {}) {
         const file = path.join(backupDir, name);
         const stat = fs.statSync(file);
         let valid = false;
-        try { normalizePayload(JSON.parse(fs.readFileSync(file, "utf8"))); valid = true; } catch (_) {}
-        return { name, modifiedAt: stat.mtime.toISOString(), size: stat.size, valid };
+        let summary = null;
+        try {
+          summary = summarizePayload(normalizePayload(JSON.parse(fs.readFileSync(file, "utf8"))).payload);
+          valid = true;
+        } catch (_) {}
+        return { name, modifiedAt: stat.mtime.toISOString(), size: stat.size, valid, summary };
       })
       .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
     return { ok: true, backups };

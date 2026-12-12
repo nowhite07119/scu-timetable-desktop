@@ -8,6 +8,7 @@ const {
   normalizeSyncPayload,
   createSyncPackage,
   planMerge,
+  mergeWithDecisions,
   mergePreservingConflicts,
 } = require("../sync-core");
 
@@ -117,6 +118,27 @@ test("same term changes become a unique sync copy instead of overwriting local d
   assert.equal(merged.terms[1].lessons[0].place, "B202");
   assert.match(merged.terms[1].name, /同步副本/);
   assert.notEqual(merged.terms[0].id, merged.terms[1].id);
+});
+
+test("conflict decisions can keep local, replace with incoming, or create a copy", () => {
+  const local = payload([
+    term("keep", "保留本地", [lesson("本地课程", { place: "A101" })]),
+    term("replace", "替换学期", [lesson("旧课程", { place: "B101" })]),
+    term("copy", "副本学期", [lesson("本地版本", { place: "C101" })]),
+  ]);
+  const incoming = payload([
+    term("keep", "保留本地", [lesson("同步课程", { place: "A202" })]),
+    term("replace", "替换学期", [lesson("新课程", { place: "B202" })]),
+    term("copy", "副本学期", [lesson("同步版本", { place: "C202" })]),
+  ]);
+  const plan = planMerge(local, incoming);
+  const result = mergeWithDecisions(plan, { keep: "local", replace: "incoming", copy: "copy" });
+  assert.equal(result.state.terms.find(item => item.id === "keep").lessons[0].place, "A101");
+  assert.equal(result.state.terms.find(item => item.id === "replace").lessons[0].place, "B202");
+  assert.equal(result.createdTermIds.length, 1);
+  assert.equal(result.replacedTermIds[0], "replace");
+  assert.deepEqual(result.skippedTermIds, ["keep"]);
+  assert.match(result.state.terms.find(item => item.id === result.createdTermIds[0]).name, /同步副本/);
 });
 
 test("merge refuses to exceed term or lesson limits", () => {

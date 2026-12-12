@@ -128,6 +128,9 @@ test("lists backups and restores a valid snapshot while preserving current data"
   assert.equal(listed.ok, true);
   assert.equal(listed.backups.length, 1);
   assert.equal(listed.backups[0].valid, true);
+  assert.equal(listed.backups[0].summary.termCount, 1);
+  assert.equal(listed.backups[0].summary.lessonCount, 1);
+  assert.equal(listed.backups[0].summary.activeTermName, "默认学期");
   assert.deepEqual(store.restoreBackup(listed.backups[0].name), { ok: true });
   assert.equal(currentLessons(store)[0].name, "First");
   assert.equal(store.listBackups().backups.length, 2);

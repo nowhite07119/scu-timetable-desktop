@@ -10,7 +10,7 @@ Includes a system tray, desktop widget, local reminders, backups, and ICS export
 | --- | --- | --- |
 | ![课表主界面](screenshots/timetable-main.png) | ![桌面悬浮窗](screenshots/timetable-widget.png) | ![导入预览](screenshots/import-preview.png) |
 
-`1.16.0` is the stable Windows release with local sync-folder support. It carries the stable 1.15.0 multi-term storage features, and the sync flow has passed automated and Windows manual testing. After a confirmed sync merge, new terms appear in the top `学期` selector; conflicting terms are kept there with a `（同步副本）` suffix. Cloud accounts and server sync are not included.
+`1.17.0` is the Windows stable release for sync conflict handling and backup summaries. It is based on the stable 1.16.0 local-sync release. Conflicts can be kept locally, replaced with the incoming term after confirmation, or preserved as a `（同步副本）`; the merge result also exposes the backup summary and focuses the first created term. Cloud accounts and server sync are not included.
 
 ## 下载与使用
 
@@ -22,7 +22,7 @@ Includes a system tray, desktop widget, local reminders, backups, and ICS export
 
 详细步骤见 [使用说明](使用说明.txt)，版本变化见 [变更记录](CHANGELOG.md)。
 
-**从旧正式版升级：**1.16.0 沿用 1.15.0 原来的正式课表、备份和悬浮窗位置，无需重新导入。建议先备份并导出一份 JSON，再从托盘退出旧版。1.16.0 的本地同步文件夹需要在「设置 → 同步」中手动选择和确认，不会连接服务器或后台上传。
+**发布提示：**1.17.0 已通过自动化测试和 Windows 界面手测。正式版仍然只在本机处理数据，不会连接同步服务器，也不会自动带入或覆盖其他版本的数据目录。
 
 ## 教务读取与隐私
 
