@@ -121,7 +121,7 @@ test("release uses the 1.12 timetable, backups and widget position without impor
   const before = files.map(file => fs.readFileSync(file));
   const originalBackups = fs.readdirSync(path.dirname(installed.backup));
 
-  const release = await boot(root);
+  const release = await boot(root, {}, "1.14.0");
   assert.equal(release.userData, path.join(root, standardProfile));
   const reply = release.call("data-load");
   assert.equal(reply.ok, true);
@@ -144,8 +144,8 @@ test("development and explicit test profiles do not migrate legacy data", async 
   const root = testRoot(t);
   seed(root, standardProfile, "1.11 course");
   seed(root, "KebiaoLocal", "legacy course");
-  const dev = await boot(root, {}, "1.13.0-dev.1");
-  assert.equal(dev.userData, path.join(root, "KebiaoLocal-1.13.0-dev.1"));
+  const dev = await boot(root, {}, "1.14.0-dev.0");
+  assert.equal(dev.userData, path.join(root, "KebiaoLocal-1.14.0-dev.0"));
   assert.equal(dev.call("data-load").missing, true);
   const override = path.join(root, "explicit-test");
   const isolated = await boot(root, { KEBIAO_USER_DATA_DIR: override });
@@ -157,7 +157,7 @@ test("release copies valid legacy data only into an empty default profile", asyn
   const root = testRoot(t);
   const legacy = seed(root, "KebiaoLocal", "legacy course");
   const before = [legacy.main, legacy.backup].map(file => fs.readFileSync(file));
-  const release = await boot(root);
+  const release = await boot(root, {}, "1.14.0");
   assert.equal(release.userData, path.join(root, standardProfile));
   assert.equal(JSON.parse(release.call("data-load").json).lessons[0].name, "legacy course");
   assert.ok(release.call("data-list-backups").backups.some(b => b.name === path.basename(legacy.backup) && b.valid));

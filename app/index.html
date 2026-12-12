@@ -135,6 +135,7 @@
   .preview-status{font-size:12px;min-width:72px;max-width:230px;overflow-wrap:anywhere}
 
   .empty-tip{padding:10px 22px 0;font-size:12px;color:#8b8f99}
+  .empty-start-tip{margin:0 0 14px;color:#7e848e;font-size:12px}
   #dropOverlay{position:fixed;inset:14px;z-index:50;display:grid;place-items:center;border:2px dashed #2f6f4f;border-radius:10px;background:rgba(255,255,255,.94);color:#1a1d24;font-size:18px;font-weight:600;pointer-events:none}
   #dropOverlay[hidden]{display:none}
 
@@ -162,6 +163,7 @@
   .backup-list{display:flex;flex-direction:column;gap:8px;margin-top:12px}
   .backup-item{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:12px}
   .backup-item span{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ink-2)}
+  .backup-item .danger{padding:5px 10px;font-size:11px;white-space:nowrap}
   .swatches{display:flex;gap:10px;flex-wrap:wrap}
   .sw{
     width:34px;height:34px;border-radius:50%;border:2px solid transparent;
@@ -292,6 +294,7 @@
 <div class="board">
   <section class="empty-start" id="emptyStart" aria-labelledby="emptyStartTitle" hidden>
     <h2 id="emptyStartTitle">还没有课程</h2>
+    <p class="empty-start-tip">选择一种来源，先在预览中核对，再确认保存到本机。</p>
     <div class="empty-start-actions">
       <button class="primary" id="btnEmptyOcr" type="button">导入 PDF / 截图</button>
       <button class="plain" id="btnEmptySchool" type="button">从教务读取</button>

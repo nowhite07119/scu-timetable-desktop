@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 
 const CURRENT_SCHEMA_VERSION = 1;
+const BACKUP_NAME_RE = /^kebiao-[A-Za-z0-9-]+\.json$/;
 
 function createCourseStore(directory, options = {}) {
   const maxBackups = options.maxBackups || 14;
@@ -97,7 +98,7 @@ function createCourseStore(directory, options = {}) {
   function listBackups() {
     if (!fs.existsSync(backupDir)) return { ok: true, backups: [] };
     const backups = fs.readdirSync(backupDir)
-      .filter(name => /^kebiao-[A-Za-z0-9-]+\.json$/.test(name))
+      .filter(name => BACKUP_NAME_RE.test(name))
       .map(name => {
         const file = path.join(backupDir, name);
         const stat = fs.statSync(file);
@@ -110,7 +111,7 @@ function createCourseStore(directory, options = {}) {
   }
 
   function restoreBackup(name) {
-    if (typeof name !== "string" || path.basename(name) !== name || !/^kebiao-[A-Za-z0-9-]+\.json$/.test(name)) {
+    if (typeof name !== "string" || path.basename(name) !== name || !BACKUP_NAME_RE.test(name)) {
       return { ok: false, error: "备份文件名无效" };
     }
     const file = path.join(backupDir, name);
@@ -124,7 +125,25 @@ function createCourseStore(directory, options = {}) {
     }
   }
 
-  return { dataFile, backupDir, load, save, createBackup, listBackups, restoreBackup };
+  function deleteBackup(name) {
+    if (typeof name !== "string" || path.basename(name) !== name || !BACKUP_NAME_RE.test(name)) {
+      return { ok: false, error: "备份文件名无效" };
+    }
+    const file = path.resolve(backupDir, name);
+    if (path.dirname(file) !== path.resolve(backupDir)) {
+      return { ok: false, error: "备份文件路径无效" };
+    }
+    try {
+      if (!fs.existsSync(file)) return { ok: false, error: "备份文件不存在" };
+      if (!fs.lstatSync(file).isFile()) return { ok: false, error: "备份目标不是普通文件" };
+      fs.unlinkSync(file);
+      return { ok: true, name };
+    } catch (error) {
+      return { ok: false, error: `删除备份失败：${error.message}` };
+    }
+  }
+
+  return { dataFile, backupDir, load, save, createBackup, listBackups, restoreBackup, deleteBackup };
 }
 
 module.exports = { createCourseStore, CURRENT_SCHEMA_VERSION };

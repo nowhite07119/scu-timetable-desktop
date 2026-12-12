@@ -1175,10 +1175,32 @@ document.querySelectorAll(".mask").forEach(m => m.addEventListener("click", e =>
 }));
 document.addEventListener("keydown", e => {
   if(e.key === "Escape") document.querySelectorAll(".mask.on").forEach(dismissMask);
-  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey){
-    const target = e.target;
-    const editable = target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || "");
-    if(!editable && !document.querySelector(".mask.on")){ e.preventDefault(); undoCourseChange(); }
+  const target = e.target;
+  const editable = target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || "");
+  const modalOpen = Boolean(document.querySelector(".mask.on"));
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey && !editable && !modalOpen){
+    e.preventDefault();
+    undoCourseChange();
+    return;
+  }
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && !editable && !modalOpen){
+    e.preventDefault();
+    document.getElementById("btnExport")?.click();
+    return;
+  }
+  if(!editable && !modalOpen && e.key === "ArrowLeft"){
+    e.preventDefault();
+    setWeek(currentWeek - 1);
+    return;
+  }
+  if(!editable && !modalOpen && e.key === "ArrowRight"){
+    e.preventDefault();
+    setWeek(currentWeek + 1);
+    return;
+  }
+  if(!editable && e.key === "Delete" && editMask.classList.contains("on") && editingId){
+    e.preventDefault();
+    document.getElementById("btnDelete")?.click();
   }
 });
 
@@ -1422,7 +1444,26 @@ async function refreshBackupList(){
       await refreshBackupList();
       status.textContent = "课表已恢复。恢复前的数据也已备份。";
     });
-    row.append(label, restore);
+    const remove = document.createElement("button");
+    remove.className = "danger";
+    remove.type = "button";
+    remove.textContent = "删除";
+    remove.title = "删除这份本机备份，不能从软件内撤销";
+    remove.addEventListener("click", async () => {
+      const when = new Date(backup.modifiedAt).toLocaleString();
+      const validWarning = backup.valid ? "此备份可用于恢复。" : "此备份当前无法读取。";
+      if(!confirm(`删除 ${when} 的本机备份？\n${validWarning}\n删除后无法从软件内撤销。`)) return;
+      remove.disabled = true;
+      const deleted = await window.kebiaoAPI.deleteBackup(backup.name);
+      if(!deleted?.ok){
+        remove.disabled = false;
+        status.textContent = deleted?.error || "删除备份失败。";
+        return;
+      }
+      await refreshBackupList();
+      document.getElementById("backupStatus").textContent = "备份已删除。当前课表未改变。";
+    });
+    row.append(label, restore, remove);
     list.appendChild(row);
   });
 }

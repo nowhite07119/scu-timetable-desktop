@@ -81,6 +81,29 @@ test("lists backups and restores a valid snapshot while preserving current data"
   assert.equal(store.listBackups().backups.length, 2);
 });
 
+test("deletes one backup without changing the current timetable", (t) => {
+  const store = temporaryStore(t);
+  store.save(JSON.stringify({ schemaVersion: 1, lessons: [{ name: "Current" }] }));
+  store.save(JSON.stringify({ schemaVersion: 1, lessons: [{ name: "Next" }] }));
+  const backup = store.listBackups().backups[0];
+  const currentBefore = fs.readFileSync(store.dataFile, "utf8");
+  assert.deepEqual(store.deleteBackup(backup.name), { ok: true, name: backup.name });
+  assert.equal(fs.existsSync(path.join(store.backupDir, backup.name)), false);
+  assert.equal(fs.readFileSync(store.dataFile, "utf8"), currentBefore);
+  assert.deepEqual(store.listBackups().backups, []);
+});
+
+test("deletes a corrupted backup and rejects unsafe or missing targets", (t) => {
+  const store = temporaryStore(t);
+  fs.mkdirSync(store.backupDir, { recursive: true });
+  fs.writeFileSync(path.join(store.backupDir, "kebiao-corrupt.json"), "{");
+  assert.deepEqual(store.deleteBackup("kebiao-corrupt.json"), { ok: true, name: "kebiao-corrupt.json" });
+  assert.equal(store.deleteBackup("../kebiao-corrupt.json").ok, false);
+  assert.equal(store.deleteBackup("kebiao-corrupt.json").error, "备份文件不存在");
+  assert.equal(store.deleteBackup("kebiao.json").error, "备份文件名无效");
+  assert.equal(store.deleteBackup(path.resolve(store.backupDir, "kebiao-x.json")).error, "备份文件名无效");
+});
+
 test("restores a valid backup after primary corruption and preserves damaged bytes", (t) => {
   const store = temporaryStore(t);
   store.save(JSON.stringify({ schemaVersion: 1, lessons: [{ name: "Recoverable" }] }));

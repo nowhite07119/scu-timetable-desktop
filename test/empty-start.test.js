@@ -31,6 +31,7 @@ function element() {
 const lesson = { id: "test", name: "Example", day: 1, start: 0, end: 1, weeks: "6周" };
 async function setup(disk = { missing: true }) {
   const elements = new Map();
+  const documentListeners = {};
   const get = id => {
     if (!elements.has(id)) elements.set(id, element());
     return elements.get(id);
@@ -45,13 +46,13 @@ async function setup(disk = { missing: true }) {
   const context = vm.createContext({
     document: {
       getElementById: get, createElement: element, querySelectorAll: () => [], querySelector: () => null,
-      addEventListener() {}, documentElement: element(), body: element(),
+      addEventListener: (event, fn) => { documentListeners[event] = fn; }, documentElement: element(), body: element(),
     },
     window: { kebiaoAPI: api, addEventListener() {} }, localStorage: { getItem: () => null, setItem() {} },
     KebiaoHistory: history, KebiaoImportCore: core, setTimeout() {}, clearTimeout() {}, confirm: () => true,
   });
   await vm.runInContext(source, context);
-  return { get, calls, api };
+  return { get, calls, api, documentListeners };
 }
 
 test("empty timetable shortcuts open the existing flows without saving on cancel or failure", async () => {
@@ -94,4 +95,18 @@ test("empty-start stays hidden for an existing timetable or a damaged store", as
   assert.equal(existing.get("emptyStart").hidden, true);
   assert.equal(damaged.get("emptyStart").hidden, true);
   assert.equal(damaged.get("storageWarning").hidden, false);
+});
+
+test("week shortcuts work outside controls and leave input navigation alone", async () => {
+  const { get, documentListeners } = await setup();
+  const keydown = documentListeners.keydown;
+  let prevented = 0;
+  keydown({ key: "ArrowRight", target: { tagName: "BODY" }, preventDefault: () => prevented++ });
+  assert.equal(get("weekSelect").value, 2);
+  assert.equal(prevented, 1);
+
+  prevented = 0;
+  keydown({ key: "ArrowLeft", target: { tagName: "INPUT" }, preventDefault: () => prevented++ });
+  assert.equal(get("weekSelect").value, 2);
+  assert.equal(prevented, 0);
 });

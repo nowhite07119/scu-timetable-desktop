@@ -532,6 +532,10 @@ if (!gotTheLock) {
       if (result.ok) widgetWin?.webContents.send("widget-refresh");
       return result;
     });
+    ipcMain.handle("data-delete-backup", (event, name) => {
+      if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
+      return courseStore.deleteBackup(name);
+    });
     createWindow({ hidden: process.argv.includes("--startup-hidden") });
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
