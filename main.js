@@ -5,6 +5,7 @@ const fs = require("fs");
 const os = require("os");
 const { spawn } = require("child_process");
 const { createCourseStore } = require("./data-store");
+const { createAssistantStore } = require("./assistant-store");
 const { migrateLegacyCourseData } = require("./user-data-migration");
 const { validBounds, minimumWidgetSize, fitWidgetBounds } = require("./widget-bounds");
 const { parsePages } = require("./ocr-layout");
@@ -30,6 +31,7 @@ let allowSchoolHttp = false;
 let schoolNavigationPending = false;
 let widgetContext = { week: 1, semester: "", times: [] };
 let courseStore = null;
+let assistantStore = null;
 let tray = null;
 let isQuitting = false;
 const SYNC_FILE_NAME = "kebiao-sync.json";
@@ -529,6 +531,7 @@ if (!gotTheLock) {
       else if (migration.reason === "copy-failed") console.error("Legacy timetable data migration failed.");
     }
     courseStore = createCourseStore(courseDataDir);
+    assistantStore = createAssistantStore(courseDataDir);
     widgetBounds = loadWidgetBounds();
     screen.on("display-removed", ensureWidgetVisible);
     screen.on("display-metrics-changed", ensureWidgetVisible);
@@ -572,6 +575,14 @@ if (!gotTheLock) {
     ipcMain.handle("data-delete-backup", (event, name) => {
       if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
       return courseStore.deleteBackup(name);
+    });
+    ipcMain.handle("assistant-load", (event) => {
+      if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
+      return assistantStore.load();
+    });
+    ipcMain.handle("assistant-save", (event, json) => {
+      if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
+      return assistantStore.save(json);
     });
     ipcMain.handle("choose-sync-folder", async (event) => {
       if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };

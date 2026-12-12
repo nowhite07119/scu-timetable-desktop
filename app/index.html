@@ -178,6 +178,27 @@
   .backup-item{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:12px}
   .backup-item span{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ink-2)}
   .backup-item .danger{padding:5px 10px;font-size:11px;white-space:nowrap}
+  .assistant-intro{padding:10px 12px;border-left:3px solid var(--red);background:#fff8f5;color:var(--ink-2);font-size:12px;line-height:1.6}
+  .assistant-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+  .assistant-actions .plain{padding:7px 10px}
+  .assistant-result{min-height:88px;padding:12px;border:1px solid var(--line);border-radius:8px;background:#fcfaf7;white-space:pre-wrap;line-height:1.65;font-size:13px;color:var(--ink)}
+  .assistant-result.empty{color:#9aa0ac}
+  .assistant-result .assistant-item{display:block;padding:5px 0;border-bottom:1px solid var(--line)}
+  .assistant-result .assistant-item:last-child{border-bottom:0}
+  .assistant-todo-form{display:grid;grid-template-columns:minmax(180px,1fr) 140px 110px 110px 120px auto;gap:8px;align-items:end;margin-top:14px}
+  .assistant-todo-form .field{margin:0}
+  .assistant-todo-form .field label{font-size:11px}
+  .assistant-todo-form button{height:34px;white-space:nowrap}
+  .assistant-todo-list{list-style:none;margin-top:10px;border-top:1px solid var(--line)}
+  .assistant-todo-item{display:flex;align-items:center;gap:9px;padding:9px 0;border-bottom:1px solid var(--line);font-size:12px}
+  .assistant-todo-item > span{flex:1;min-width:0}
+  .assistant-todo-item b{display:block;font-size:13px;font-weight:600;color:var(--ink)}
+  .assistant-todo-item small{display:block;color:var(--ink-2);margin-top:2px}
+  .assistant-todo-item.done b{text-decoration:line-through;color:#9aa0ac}
+  .assistant-todo-item .danger{padding:5px 9px;font-size:11px;white-space:nowrap}
+  .assistant-status{font-size:11.5px;color:#9aa0ac;margin-top:7px;min-height:18px}
+  .assistant-divider{border:0;border-top:1px solid var(--line);margin:18px 0 14px}
+  @media (max-width:800px){.assistant-todo-form{grid-template-columns:1fr 1fr}.assistant-todo-form .field:first-child{grid-column:1 / -1}.assistant-todo-form button{width:100%}}
   .swatches{display:flex;gap:10px;flex-wrap:wrap}
   .sw{
     width:34px;height:34px;border-radius:50%;border:2px solid transparent;
@@ -307,6 +328,7 @@
   <button class="btn ghost" id="btnWidget" title="打开可置顶的周课表">桌面课表</button>
   <button class="btn ghost" id="btnExport">导出</button>
   <button class="btn ghost" id="btnCalendarExport" title="导出为可导入日历软件的 ICS 文件">日历</button>
+  <button class="btn ghost" id="btnAssistant" title="打开本地规则课表助手">助手</button>
   <button class="btn ghost undo-btn" id="btnUndo" aria-label="撤销上一次课表改动" title="撤销课表改动（Ctrl+Z）" disabled>↶</button>
   <button class="btn ghost" id="btnSettings" title="个性化与提醒">设置</button>
 </header>
@@ -427,6 +449,46 @@
   </div>
 </div>
 <input type="file" id="bgInput" accept="image/*" style="display:none">
+
+<!-- ============ 本地课表助手 ============ -->
+<div class="mask" id="assistantMask">
+  <div class="modal wide" style="width:760px">
+    <h3>课表助手 · 本机规则<span class="x" data-close>✕</span></h3>
+    <div class="body">
+      <div class="assistant-intro">助手只读取当前学期的本地课表，支持课程查询、空闲时间、冲突判断和本地待办。不联网、不调用外部模型，也不会直接修改课程。</div>
+      <div class="assistant-actions">
+        <button class="plain" data-assistant-query="今天有什么课">今天的课</button>
+        <button class="plain" data-assistant-query="明天有什么课">明天的课</button>
+        <button class="plain" data-assistant-query="下一节课">下一节课</button>
+        <button class="plain" data-assistant-query="今天有空吗">今天空闲</button>
+        <button class="plain" data-assistant-query="今天有什么冲突">今日冲突</button>
+      </div>
+      <div class="field">
+        <label for="assistantQuery">查询</label>
+        <div class="bg-row">
+          <input id="assistantQuery" placeholder="例如：明天下午有空吗 / 2026-09-16 有什么课" style="flex:1">
+          <button class="primary" id="btnAssistantAsk">查询</button>
+        </div>
+        <div class="tip">支持“今天、明天、后天”、YYYY-MM-DD 或“9月16日”。未设置学期第一周时只能查看不依赖周次的提示。</div>
+      </div>
+      <div class="assistant-result empty" id="assistantResult" role="status" aria-live="polite">输入问题或点击上面的快捷查询。</div>
+
+      <hr class="assistant-divider">
+      <h4>本地待办</h4>
+      <div class="assistant-todo-form">
+        <div class="field"><label for="assistantTodoTitle">待办内容</label><input id="assistantTodoTitle" placeholder="如 复习高数"></div>
+        <div class="field"><label for="assistantTodoDate">日期</label><input id="assistantTodoDate" type="date"></div>
+        <div class="field"><label for="assistantTodoStart">开始节</label><select id="assistantTodoStart"><option value="">不指定</option></select></div>
+        <div class="field"><label for="assistantTodoEnd">结束节</label><select id="assistantTodoEnd"><option value="">不指定</option></select></div>
+        <div class="field"><label for="assistantTodoRepeat">重复</label><select id="assistantTodoRepeat"><option value="once">仅一次</option><option value="daily">每天</option><option value="weekdays">工作日</option><option value="weekly">每周</option></select></div>
+        <button class="primary" id="btnAssistantTodoAdd">添加</button>
+      </div>
+      <div class="assistant-status" id="assistantTodoStatus" aria-live="polite"></div>
+      <ul class="assistant-todo-list" id="assistantTodoList"></ul>
+    </div>
+    <div class="foot"><span class="tip" style="margin-right:auto">待办仅保存在本机，不会写入课表同步文件。</span><button class="primary" data-close>完成</button></div>
+  </div>
+</div>
 
 <!-- ============ 学期名称弹窗 ============ -->
 <div class="mask" id="termNameMask">
@@ -587,5 +649,7 @@
 <script src="ics-export.js"></script>
 <script src="course-history.js"></script>
 <script src="app.js"></script>
+<script src="assistant-core.js"></script>
+<script src="assistant-ui.js"></script>
 </body>
 </html>

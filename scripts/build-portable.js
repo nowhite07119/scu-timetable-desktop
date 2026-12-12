@@ -32,7 +32,7 @@ for (const name of ["LICENSE", "LICENSES.chromium.html"]) {
 }
 fs.copyFileSync(path.join(runtime, exe), path.join(program, `${appName}.exe`));
 const stage = (base, from, to = from) => fs.cpSync(path.join(root, from), path.join(base, to), { recursive: true });
-for (const name of ["package.json", "main.js", "preload.js", "browser-preload.js", "data-store.js", "user-data-migration.js", "widget-bounds.js", "ocr-layout.js", "sync-core.js", "app"]) stage(app, name);
+for (const name of ["package.json", "main.js", "preload.js", "browser-preload.js", "data-store.js", "assistant-store.js", "user-data-migration.js", "widget-bounds.js", "ocr-layout.js", "sync-core.js", "app"]) stage(app, name);
 stage(program, "ocr");
 stage(output, "extension", extensionName);
 stage(output, guideName);

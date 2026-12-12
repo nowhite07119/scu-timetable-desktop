@@ -2,7 +2,7 @@
 
 An unofficial Windows timetable app for Sichuan University students.
 Import from the teaching portal, PDFs, screenshots, documents, or clipboard.
-Includes a system tray, desktop widget, local reminders, backups, and ICS export.
+Includes a system tray, desktop widget, local reminders, backups, ICS export, and an offline rule-based timetable assistant.
 
 面向四川大学学生的 Windows 本地课表工具。可以从教务课表页、PDF、截图、网页剪贴板和 JSON 导入，在预览中核对再保存，也可以用桌面悬浮窗显示课表。本项目不是四川大学官方软件。
 
@@ -10,7 +10,7 @@ Includes a system tray, desktop widget, local reminders, backups, and ICS export
 | --- | --- | --- |
 | ![课表主界面](screenshots/timetable-main.png) | ![桌面悬浮窗](screenshots/timetable-widget.png) | ![导入预览](screenshots/import-preview.png) |
 
-`1.17.0` is the Windows stable release for sync conflict handling and backup summaries. It is based on the stable 1.16.0 local-sync release. Conflicts can be kept locally, replaced with the incoming term after confirmation, or preserved as a `（同步副本）`; the merge result also exposes the backup summary and focuses the first created term. Cloud accounts and server sync are not included.
+`1.18.0` is a Windows stable release for an offline rule-based timetable assistant. It can query courses by date or teaching week, including phrases such as `第 3 周有什么课`, `第三周周二有什么课`, `下周几有什么课`, `下周三有什么课`, and `下下周五有空吗`. It can also calculate free time and conflicts, and manage local reminders without a server or external model. Sync status and first-use guidance remain planned follow-up work. It is based on the 1.17.0 stable release.
 
 ## 下载与使用
 
@@ -22,7 +22,7 @@ Includes a system tray, desktop widget, local reminders, backups, and ICS export
 
 详细步骤见 [使用说明](使用说明.txt)，版本变化见 [变更记录](CHANGELOG.md)。
 
-**发布提示：**1.17.0 已通过自动化测试和 Windows 界面手测。正式版仍然只在本机处理数据，不会连接同步服务器，也不会自动带入或覆盖其他版本的数据目录。
+**数据提示：**1.18.0 不会覆盖已有课表，但升级前仍建议导出 JSON 或创建本机备份。请勿把真实课表、账号、密码、Cookie、令牌或日志上传到仓库、Issue 或 Release。
 
 ## 教务读取与隐私
 

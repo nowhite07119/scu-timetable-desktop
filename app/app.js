@@ -1811,6 +1811,22 @@ function initSettings(){
   refreshNextLabel();
 }
 
+window.kebiaoAssistantBridge = {
+  snapshot(){
+    const term = activeTerm();
+    return {
+      lessons: cloneValue(lessons),
+      startDate: currentTermStart(),
+      termName: term?.name || "当前学期",
+      currentWeek,
+    };
+  },
+  reminderEnabled(){ return Boolean(remPrefs.enabled); },
+  reminderAhead(){ return Number(remPrefs.ahead) || 10; },
+  notify: sendNotify,
+  toast: showToast,
+};
+
 /* ================= 启动 ================= */
 (async function boot(){
   await loadLessons();

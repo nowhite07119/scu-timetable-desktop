@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld("kebiaoAPI", {
   listBackups: () => ipcRenderer.invoke("data-list-backups"),
   restoreBackup: name => ipcRenderer.invoke("data-restore-backup", name),
   deleteBackup: name => ipcRenderer.invoke("data-delete-backup", name),
+  assistantLoad: () => ipcRenderer.invoke("assistant-load"),
+  assistantSave: json => ipcRenderer.invoke("assistant-save", json),
   chooseSyncFolder: () => ipcRenderer.invoke("choose-sync-folder"),
   syncRead: folderPath => ipcRenderer.invoke("sync-read", folderPath),
   syncWrite: (folderPath, json) => ipcRenderer.invoke("sync-write", folderPath, json),
