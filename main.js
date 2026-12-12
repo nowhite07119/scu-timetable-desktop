@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, screen, Tray } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, screen, Tray, safeStorage } = require("electron");
 const path = require("path");
 const { pathToFileURL } = require("url");
 const fs = require("fs");
@@ -10,7 +10,8 @@ const { migrateLegacyCourseData } = require("./user-data-migration");
 const { validBounds, minimumWidgetSize, fitWidgetBounds } = require("./widget-bounds");
 const { parsePages } = require("./ocr-layout");
 const { parseImportJson } = require("./app/import-core");
-const { normalizeSyncPayload } = require("./sync-core");
+const { createAiService } = require("./ai-service");
+const { readSync, writeSync } = require("./sync-files");
 const { isSchoolUrl, navigationUrl, TEACHING_LOGIN, TEACHING_TIMETABLE } = require("./app/school-policy");
 const appVersion = require("./package.json").version;
 const developmentBuild = /-dev(?:\.|$)/.test(appVersion);
@@ -36,6 +37,7 @@ let tray = null;
 let isQuitting = false;
 const SYNC_FILE_NAME = "kebiao-sync.json";
 const MAX_SYNC_BYTES = 5 * 1024 * 1024;
+let aiService = null;
 
 app.setName("KebiaoLocal");
 app.setAppUserModelId(developmentBuild ? "com.nowhite07119.kebiao.dev" : "com.nowhite07119.kebiao");
@@ -532,6 +534,11 @@ if (!gotTheLock) {
     }
     courseStore = createCourseStore(courseDataDir);
     assistantStore = createAssistantStore(courseDataDir);
+    aiService = createAiService(app.getPath("userData"), {
+      isAsyncEncryptionAvailable: async () => safeStorage.isEncryptionAvailable(),
+      encryptStringAsync: async value => safeStorage.encryptString(value),
+      decryptStringAsync: async value => ({ result: safeStorage.decryptString(value) }),
+    });
     widgetBounds = loadWidgetBounds();
     screen.on("display-removed", ensureWidgetVisible);
     screen.on("display-metrics-changed", ensureWidgetVisible);
@@ -584,6 +591,28 @@ if (!gotTheLock) {
       if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
       return assistantStore.save(json);
     });
+    ipcMain.handle("ai-config-load", (event) => {
+      if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
+      return aiService.load();
+    });
+    ipcMain.handle("ai-config-save", (event, input) => {
+      if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
+      return aiService.save(input || {});
+    });
+    ipcMain.handle("ai-config-clear-key", (event) => {
+      if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
+      return aiService.clearKey();
+    });
+    ipcMain.handle("ai-preview", (event, input) => {
+      if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
+      return aiService.preview(input || {});
+    });
+    ipcMain.handle("ai-chat", async (event, input) => {
+      if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
+      try {
+        return aiService.chat(input?.token);
+      } catch (_) { return { ok: false, error: "AI 请求失败。" }; }
+    });
     ipcMain.handle("choose-sync-folder", async (event) => {
       if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
       const result = await dialog.showOpenDialog(win, {
@@ -595,35 +624,13 @@ if (!gotTheLock) {
       try { return { ok: true, path: syncFolderPath(result.filePaths[0]) }; }
       catch (error) { return { ok: false, error: error.message }; }
     });
-    ipcMain.handle("sync-read", (event, folderPath) => {
+    ipcMain.handle("sync-read", async (event, folderPath) => {
       if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
-      try {
-        const file = syncFilePath(folderPath);
-        if (!fs.existsSync(file)) return { ok: true, missing: true };
-        const stat = fs.statSync(file);
-        if (!stat.isFile()) return { ok: false, error: "同步目标不是普通文件" };
-        if (stat.size > MAX_SYNC_BYTES) return { ok: false, error: "同步文件超过 5 MB 限制" };
-        const json = fs.readFileSync(file, "utf8");
-        const parsed = JSON.parse(json.replace(/^\uFEFF/, ""));
-        normalizeSyncPayload(parsed);
-        return { ok: true, json };
-      } catch (error) {
-        const message = error && error.message === "Unexpected end of JSON input" ? "同步文件内容不完整或已损坏" : "读取同步文件失败：" + (error.message || "未知错误");
-        return { ok: false, error: message };
-      }
+      return readSync(folderPath, true);
     });
-    ipcMain.handle("sync-write", (event, folderPath, json) => {
+    ipcMain.handle("sync-write", async (event, folderPath, json) => {
       if (!win || event.sender !== win.webContents) return { ok: false, error: "Invalid sender" };
-      if (typeof json !== "string" || Buffer.byteLength(json, "utf8") > MAX_SYNC_BYTES) return { ok: false, error: "同步文件超过 5 MB 限制" };
-      try {
-        const parsed = JSON.parse(json.replace(/^\uFEFF/, ""));
-        normalizeSyncPayload(parsed);
-        const file = syncFilePath(folderPath);
-        atomicSyncWrite(file, JSON.stringify(parsed, null, 2));
-        return { ok: true, file };
-      } catch (error) {
-        return { ok: false, error: "写入同步文件失败：" + (error.message || "未知错误") };
-      }
+      return writeSync(folderPath, json);
     });
     createWindow({ hidden: process.argv.includes("--startup-hidden") });
     app.on("activate", () => {

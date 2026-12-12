@@ -174,6 +174,12 @@
   .sync-detail-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:7px 0}
   .sync-detail-row > span{flex:1;min-width:240px}
   .sync-detail-row select{min-width:150px;padding:5px 7px;border:1px solid var(--line);border-radius:5px;background:#fff;color:var(--ink-2);font-size:11.5px}
+  .sync-file-info{padding:9px 10px;border:1px solid var(--line);border-radius:7px;background:#fcfaf7;color:var(--ink-2);font-size:11.5px;line-height:1.7;white-space:pre-wrap}
+  .ai-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .ai-grid .field{margin:0 0 8px}
+  .ai-context{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--ink-2);margin:8px 0}
+  .ai-context label{display:inline-flex;align-items:center;gap:5px}
+  @media (max-width:800px){.ai-grid{grid-template-columns:1fr}}
   .backup-list{display:flex;flex-direction:column;gap:8px;margin-top:12px}
   .backup-item{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:12px}
   .backup-item span{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ink-2)}
@@ -362,6 +368,7 @@
         <button class="set-tab" data-tab="remind">提醒</button>
         <button class="set-tab" data-tab="backup">数据备份</button>
         <button class="set-tab" data-tab="sync">同步</button>
+         <button class="set-tab" data-tab="ai">AI 助手</button>
       </div>
 
       <div class="set-pane" id="pane-look">
@@ -428,7 +435,38 @@
         <div class="tip">不会自动上传，也不会连接服务器；每次读取都会先预览，冲突会保留为同步副本，不会静默覆盖本地课表。</div>
         <div id="syncBackupStatus" class="tip" aria-live="polite"></div>
         <button class="plain" id="btnSyncBackups" style="display:none;margin-top:8px">查看本机备份</button>
+        <button class="plain" id="btnSyncCheck" style="margin-top:8px">检查同步文件变化</button>
+        <div class="sync-file-info" style="margin-top:8px">
+          <div id="syncFileInfo" role="status">尚未检查同步文件。</div>
+          <details id="syncFileDetails" hidden>
+            <summary>文件详情</summary>
+            <div id="syncFileDetailText"></div>
+          </details>
+        </div>
         <div id="syncStatus" class="tip" aria-live="polite"></div>
+      </div>
+
+      <div class="set-pane" id="pane-ai" style="display:none">
+        <h4>可选 AI 助手</h4>
+        <label class="switch"><input type="checkbox" id="aiEnabled"> 启用外部 AI 问答</label>
+        <div class="tip">默认关闭。未启用时不会联网。AI 只能回答和建议，不能直接修改课表。</div>
+        <div class="ai-grid" style="margin-top:12px">
+          <div class="field"><label for="aiEndpoint">接口地址</label><input id="aiEndpoint" placeholder="https://example.com/v1/chat/completions"></div>
+          <div class="field"><label for="aiModel">模型名称</label><input id="aiModel" placeholder="例如 gpt-4o-mini"></div>
+        </div>
+        <div class="field"><label for="aiApiKey">API Key（可留空）</label><input id="aiApiKey" type="password" autocomplete="off" placeholder="只在保存时写入系统安全存储"></div>
+        <div class="ai-context">
+          <label><input type="checkbox" id="aiFieldDate" checked> 当前日期/教学周</label>
+          <label><input type="checkbox" id="aiFieldCourses"> 课程名称与节次</label>
+          <label><input type="checkbox" id="aiFieldPlaces"> 上课地点</label>
+          <label><input type="checkbox" id="aiFieldTodos"> 本地待办</label>
+        </div>
+        <div class="bg-row">
+          <button class="primary" id="btnAiSave">保存 AI 设置</button>
+          <button class="plain" id="btnAiClearKey">删除已保存的 Key</button>
+        </div>
+        <div id="aiStatus" class="tip" aria-live="polite"></div>
+        <div class="tip">只允许 HTTPS；本机模型可使用 localhost 回环地址。不要填写教务账号、Cookie 或真实身份信息。</div>
       </div>
 
       <div class="set-pane" id="pane-backup" style="display:none">
@@ -468,6 +506,7 @@
         <div class="bg-row">
           <input id="assistantQuery" placeholder="例如：明天下午有空吗 / 2026-09-16 有什么课" style="flex:1">
           <button class="primary" id="btnAssistantAsk">查询</button>
+           <button class="plain" id="btnAssistantAi" title="使用设置中已启用的 AI 回答">AI回答</button>
         </div>
         <div class="tip">支持“今天、明天、后天”、YYYY-MM-DD 或“9月16日”。未设置学期第一周时只能查看不依赖周次的提示。</div>
       </div>
@@ -651,5 +690,6 @@
 <script src="app.js"></script>
 <script src="assistant-core.js"></script>
 <script src="assistant-ui.js"></script>
+<script src="ai-ui.js"></script>
 </body>
 </html>

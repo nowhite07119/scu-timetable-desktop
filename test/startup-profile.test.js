@@ -127,7 +127,7 @@ test("release uses the 1.12 timetable, backups and widget position without impor
   const before = files.map(file => fs.readFileSync(file));
   const originalBackups = fs.readdirSync(path.dirname(installed.backup));
 
-  const release = await boot(root, {}, "1.15.0");
+  const release = await boot(root, {}, require("../package.json").version);
   assert.equal(release.userData, path.join(root, standardProfile));
   const reply = release.call("data-load");
   assert.equal(reply.ok, true);

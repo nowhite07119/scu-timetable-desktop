@@ -13,6 +13,8 @@ require("./widget-renderer.test");
 require("./widget-bounds.test");
 require("./ics-export.test");
 require("./sync-core.test");
+require("./sync-files.test");
+require("./ai-service.test");
 require("./assistant-core.test");
 require("./assistant-store.test");
 require("./assistant-ui.test");

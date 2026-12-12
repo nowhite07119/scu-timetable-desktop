@@ -56,3 +56,12 @@ test("queries lessons by explicit teaching week and weekday", () => {
   assert.equal(Core.scheduleForWeek(lessons, 2, lessonWeeks, 1).lessons.length, 1);
   assert.equal(Core.formatDate(Core.dateForWeekDay("2026-09-14", 3, 3)), "2026-09-30");
 });
+
+test("summarizes weekly counts and parses enhanced intents", () => {
+  const summary = Core.weekSummary(lessons, 1, lessonWeeks);
+  assert.equal(summary.total, 2);
+  assert.equal(summary.leastDays.length, 6);
+  assert.equal(Core.parseQuery("下周有几节课").intent, "count");
+  assert.equal(Core.parseQuery("哪天课最少").intent, "least-day");
+  assert.equal(Core.parseQuery("找连续两小时空闲").intent, "free-window");
+});

@@ -46,13 +46,50 @@ let termNameDialogResolve = null;
 const SYNC_FOLDER_KEY = "kebiao.sync.folder.v1";
 const SYNC_DEVICE_KEY = "kebiao.sync.device.v1";
 const SYNC_REVISION_KEY = "kebiao.sync.revision.v1";
+const SYNC_META_KEY = "kebiao.sync.meta.v1";
 let pendingSyncImport = null;
+let syncCheckId = 0;
 function cloneValue(value){ return JSON.parse(JSON.stringify(value)); }
 function syncDeviceId(){ let id = localStorage.getItem(SYNC_DEVICE_KEY); if(!id){ id = (globalThis.crypto?.randomUUID ? crypto.randomUUID() : "device-" + Date.now() + "-" + Math.random().toString(36).slice(2)); localStorage.setItem(SYNC_DEVICE_KEY, id); } return id; }
 function syncRevision(){ return Math.max(0, Number(localStorage.getItem(SYNC_REVISION_KEY) || 0) || 0); }
 function syncFolder(){ return localStorage.getItem(SYNC_FOLDER_KEY) || ""; }
 function setSyncStatus(message){ const el = document.getElementById("syncStatus"); if(el) el.textContent = message || ""; }
 function renderSyncFolder(){ const el = document.getElementById("syncFolderPath"); if(el) el.textContent = syncFolder() || "未选择"; }
+function syncMeta(){ try { return JSON.parse(localStorage.getItem(SYNC_META_KEY) || "null"); } catch (_) { return null; } }
+function syncFingerprint(meta){ return meta?.fingerprint || meta?.contentHash || ""; }
+function renderSyncFileInfo(meta = syncMeta()){
+  const info = document.getElementById("syncFileInfo");
+  const details = document.getElementById("syncFileDetails");
+  const detailText = document.getElementById("syncFileDetailText");
+  const fingerprint = syncFingerprint(meta);
+  details.hidden = !meta || !!meta.problem;
+  if(details.hidden) details.open = false;
+  detailText.textContent = "";
+  if(!meta){ info.textContent = "尚未检查同步文件。"; return; }
+  if(meta.problem){ info.textContent = `文件状态：${meta.problem}`; return; }
+  const counts = Number.isInteger(meta.termCount) && Number.isInteger(meta.lessonCount)
+    ? `\n文件内：${meta.termCount} 个学期，${meta.lessonCount} 条课程` : "";
+  const when = meta.modifiedAt ? new Date(meta.modifiedAt).toLocaleString() : "未知";
+  const checked = meta.checkedAt ? new Date(meta.checkedAt).toLocaleString() : "未知";
+  info.textContent = `文件状态：${meta.status || "已检查"}${counts}\n检查时间：${checked}`;
+  detailText.textContent = `文件：kebiao-sync.json\n大小：${meta.size} 字节\n修改时间：${when}`;
+  if(fingerprint) detailText.textContent += `\n文件指纹（用于比较文件变化）：${fingerprint.slice(0, 12)}…${fingerprint.slice(-6)}`;
+}
+function storeSyncCheck(result){
+  const before = syncFingerprint(syncMeta());
+  let next;
+  if(!result?.ok || !result.metadata){
+    const missing = result?.code === "missing";
+    next = { problem: missing ? "未找到同步文件" : "检查失败", fingerprint: missing ? "" : before };
+  }else{
+    const current = syncFingerprint(result.metadata);
+    const status = !current ? "已检查" : !before ? "首次检查" : before === current ? "文件未变化" : "检测到文件变化";
+    next = { ...result.metadata, status, checkedAt: new Date().toISOString() };
+  }
+  localStorage.setItem(SYNC_META_KEY, JSON.stringify(next));
+  renderSyncFileInfo(next);
+}
+function resetSyncCheck(){ syncCheckId++; localStorage.removeItem(SYNC_META_KEY); renderSyncFileInfo(null); }
 function currentSyncPackage(){ if(!globalThis.KebiaoSyncCore) throw new Error("同步模块尚未加载"); persistTermState(lessons); return KebiaoSyncCore.createSyncPackage(termState, syncDeviceId(), syncRevision() + 1); }
 function syncTermDescription(term){ const updated = term.updatedAt ? `，更新时间 ${new Date(term.updatedAt).toLocaleString()}` : ""; return `${term.name} · ${term.lessons.length} 条课程${updated}`; }
 function syncBackupDescription(result){ if(!result?.ok) return result?.error || "本机备份失败。"; if(result.skipped) return "当前还没有可备份的课表。"; const summary = result.summary; return summary ? `同步前已创建本机备份：${summary.termCount} 个学期、${summary.lessonCount} 条课程${summary.activeTermName ? `，当前学期为「${summary.activeTermName}」` : ""}。` : "同步前已创建本机备份。"; }
@@ -1714,11 +1751,26 @@ function bindSettings(){
 
 
   renderSyncFolder();
-  document.getElementById("btnSyncChoose").addEventListener("click", async () => { const result = await window.kebiaoAPI?.chooseSyncFolder?.(); if(result?.ok){ localStorage.setItem(SYNC_FOLDER_KEY, result.path); renderSyncFolder(); setSyncStatus("已选择同步文件夹。首次使用请先导出。"); } else if(!result?.canceled) setSyncStatus(result?.error || "没有选择同步文件夹。"); });
-  document.getElementById("btnSyncClear").addEventListener("click", () => { localStorage.removeItem(SYNC_FOLDER_KEY); renderSyncFolder(); setSyncStatus("已清除本机同步文件夹设置。"); });
+  renderSyncFileInfo();
+  document.getElementById("btnSyncChoose").addEventListener("click", async () => { const result = await window.kebiaoAPI?.chooseSyncFolder?.(); if(result?.ok){ const changed = syncFolder() !== result.path; localStorage.setItem(SYNC_FOLDER_KEY, result.path); if(changed) resetSyncCheck(); renderSyncFolder(); setSyncStatus("已选择同步文件夹。"); } else if(!result?.canceled) setSyncStatus(result?.error || "没有选择同步文件夹。"); });
+  document.getElementById("btnSyncClear").addEventListener("click", () => { localStorage.removeItem(SYNC_FOLDER_KEY); resetSyncCheck(); renderSyncFolder(); setSyncStatus("已清除本机同步文件夹设置。"); });
   document.getElementById("btnSyncExport").addEventListener("click", () => writeCurrentSyncPackage(true));
   document.getElementById("btnSyncBackups").addEventListener("click", () => openSettings("backup"));
-  document.getElementById("btnSyncRead").addEventListener("click", async () => { const folder = syncFolder(); if(!folder){ setSyncStatus("请先选择同步文件夹。"); return; } const result = await window.kebiaoAPI?.syncRead?.(folder); if(!result?.ok){ setSyncStatus(result?.error || "读取失败。"); return; } if(result.missing){ setSyncStatus("同步文件夹中还没有 kebiao-sync.json，请先导出。"); return; } try{ showSyncImportPreview(JSON.parse(result.json), "同步文件夹"); }catch(error){ setSyncStatus("同步文件解析失败：" + error.message); } });
+  async function checkSyncFile(showPreview = false){
+    const folder = syncFolder();
+    if(!folder){ setSyncStatus("请先选择同步文件夹。"); return; }
+    const checkId = ++syncCheckId;
+    let result;
+    try{ result = await window.kebiaoAPI?.syncRead?.(folder); }
+    catch(_){ result = null; }
+    if(checkId !== syncCheckId) return;
+    storeSyncCheck(result);
+    if(!result?.ok || !result.metadata){ setSyncStatus(result?.error || "无法读取同步文件。当前课表未改变。"); return; }
+    setSyncStatus("");
+    if(showPreview){ try{ showSyncImportPreview(JSON.parse(result.json), "同步文件夹"); }catch(error){ setSyncStatus("同步文件解析失败：" + error.message); } }
+  }
+  document.getElementById("btnSyncCheck").addEventListener("click", () => checkSyncFile(false));
+  document.getElementById("btnSyncRead").addEventListener("click", () => checkSyncFile(true));
   document.getElementById("btnBackupRefresh").addEventListener("click", refreshBackupList);
   document.getElementById("btnBackupNow").addEventListener("click", async () => {
     const result = await window.kebiaoAPI?.backupData?.();

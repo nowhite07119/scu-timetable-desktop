@@ -152,6 +152,9 @@
     }
     if (query.scope === "week") {
       const result = CORE.scheduleForWeek(snapshot.lessons, query.week, window.KebiaoImportCore.lessonWeeks, query.day);
+      if (query.intent === "count") { setAssistantResult(`第${query.week}教学周${query.day == null ? "" : ` · ${CORE.DAY_NAME[query.day]}`}共有 ${result.lessons.length} 节课。`, false); return; }
+      if (query.intent === "least-day") { const summary = CORE.weekSummary(snapshot.lessons, query.week, window.KebiaoImportCore.lessonWeeks); setAssistantResult(`第${query.week}教学周课最少：${summary.leastDays.map(item => CORE.DAY_NAME[item.day]).join("、")}（${summary.leastDays[0].count} 节）`, false); return; }
+      if (query.intent === "free-window") { const slots = result.lessons.length ? CORE.freeSlots(result.lessons) : CORE.freeSlots([]); const longest = slots.slice().sort((a, b) => (b.end - b.start) - (a.end - a.start))[0]; setAssistantResult(longest ? `第${query.week}教学周${query.day == null ? "" : ` · ${CORE.DAY_NAME[query.day]}`}最长连续空闲：${longest.periods}（${longest.time}）` : "没有可用空闲时段。", false); return; }
       if (query.intent === "free") {
         setAssistantResult("“空闲”目前需要指定某一天，例如“第 3 周周三有空吗”。", false);
         return;
@@ -170,11 +173,15 @@
       const week = currentWeek + query.weekOffset;
       if (week < 1 || week > 52) { setAssistantResult("目标教学周不在当前学期范围内。", false); return; }
       if (query.day == null) {
+        if (query.intent === "count") { setAssistantResult(`第${week}教学周共有 ${CORE.scheduleForWeek(snapshot.lessons, week, window.KebiaoImportCore.lessonWeeks).lessons.length} 节课。`, false); return; }
+        if (query.intent === "least-day") { const summary = CORE.weekSummary(snapshot.lessons, week, window.KebiaoImportCore.lessonWeeks); setAssistantResult(`第${week}教学周课最少：${summary.leastDays.map(item => CORE.DAY_NAME[item.day]).join("、")}（${summary.leastDays[0].count} 节）`, false); return; }
         setAssistantResult(formatWeekLessons(CORE.scheduleForWeek(snapshot.lessons, week, window.KebiaoImportCore.lessonWeeks)), false);
         return;
       }
       const date = CORE.dateForWeekDay(snapshot.startDate, week, query.day);
       const result = CORE.scheduleForDate(snapshot.lessons, date, snapshot.startDate, window.KebiaoImportCore.lessonWeeks);
+      if (query.intent === "count") { setAssistantResult(`${result.dateText} 共有 ${result.lessons.length} 节课。`, false); return; }
+      if (query.intent === "free-window") { const longest = CORE.freeSlots(result.lessons).slice().sort((a, b) => (b.end - b.start) - (a.end - a.start))[0]; setAssistantResult(longest ? `${result.dateText} 最长连续空闲：${longest.periods}（${longest.time}）` : "没有可用空闲时段。", false); return; }
       if (query.intent === "free") {
         const slots = CORE.freeSlots(result.lessons);
         setAssistantResult(`${result.dateText} · 第 ${result.week} 教学周\n${slots.length ? slots.map(slot => `${slot.periods}（${slot.time}）`).join("、") : "当天没有空闲节次"}`, false);
@@ -192,6 +199,8 @@
     if (result.reason === "missing-start") { setAssistantResult("请先在“学期设置”中填写第 1 周的周一，助手才能判断指定日期对应的教学周。", false); return; }
     if (result.reason === "out-of-term") { setAssistantResult(`${CORE.formatDate(query.date)} 不在当前学期的第 1-52 周范围内，未猜测课程。`, false); return; }
     if (result.reason !== undefined && !result.ok) { setAssistantResult("日期无法识别，请重新输入。", false); return; }
+    if (query.intent === "count") { setAssistantResult(`${result.dateText} 共有 ${result.lessons.length} 节课。`, false); return; }
+    if (query.intent === "free-window") { const longest = CORE.freeSlots(result.lessons).slice().sort((a, b) => (b.end - b.start) - (a.end - a.start))[0]; setAssistantResult(longest ? `${result.dateText} 最长连续空闲：${longest.periods}（${longest.time}）` : "没有可用空闲时段。", false); return; }
     if (query.intent === "free") {
       const slots = CORE.freeSlots(result.lessons);
       setAssistantResult(`${result.dateText} · 第 ${result.week} 教学周\n${slots.length ? slots.map(slot => `${slot.periods}（${slot.time}）`).join("、") : "当天没有空闲节次"}${result.unknownWeeks ? `\n另有 ${result.unknownWeeks} 条课程周次未知，未计入。` : ""}`, false);

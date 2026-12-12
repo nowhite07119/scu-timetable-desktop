@@ -181,6 +181,25 @@
     return { ok: true, none: true };
   }
 
+  function weekSummary(lessons, week, lessonWeeks) {
+    const days = [1, 2, 3, 4, 5, 6, 0].map(day => {
+      const result = scheduleForWeek(lessons, week, lessonWeeks, day);
+      return { day, lessons: result.lessons, count: result.lessons.length, free: freeSlots(result.lessons) };
+    });
+    const least = Math.min(...days.map(item => item.count));
+    return { week, days, leastDays: days.filter(item => item.count === least), total: days.reduce((sum, item) => sum + item.count, 0) };
+  }
+
+  function courseMatches(lessons, keyword, week, lessonWeeks) {
+    const needle = String(keyword || "").trim().toLowerCase();
+    const list = Array.isArray(lessons) ? lessons : [];
+    return list.filter(lesson => {
+      if (needle && !`${lesson.name || ""} ${lesson.place || ""}`.toLowerCase().includes(needle)) return false;
+      const weeks = lessonWeeks(lesson);
+      return week == null || Boolean(weeks && weeks.has(week));
+    });
+  }
+
   function parseQuery(text, now = new Date()) {
     const input = String(text || "").trim();
     if (!input) return { intent: "schedule", date: copyDate(now) };
@@ -189,6 +208,12 @@
     const relativeWeekMatch = input.match(/(下下|下|这|本|上)\s*(?:周|星期|礼拜)/);
     const intent = /下一节|下节|接下来|最近一节/.test(input)
       ? "next"
+      : /连续\s*(?:\d+|[一二两三四五六七八九十]+)?\s*(?:小时|个?小时)|最长空闲|空闲时间段/.test(input)
+        ? "free-window"
+        : /哪天.*(?:课|安排).*(?:少|最少)|课最少/.test(input)
+          ? "least-day"
+          : /(?:剩余|还有).*(?:次|节)|(?:几节|多少节)/.test(input)
+            ? "count"
       : /空闲|有空|空余|没课|空档/.test(input)
         ? "free"
         : /冲突|重叠/.test(input)
@@ -211,7 +236,7 @@
   }
 
   const api = { DAY_NAME, PERIOD_TIMES, parseDateInput, formatDate, weekForDate, lessonMatches,
-    dateForWeekDay, scheduleForDate, scheduleForWeek, periodText, timeText, freeSlots, conflicts, nextCourse, parseQuery };
+    dateForWeekDay, scheduleForDate, scheduleForWeek, periodText, timeText, freeSlots, conflicts, nextCourse, weekSummary, courseMatches, parseQuery };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.KebiaoAssistantCore = api;
 })(typeof window !== "undefined" ? window : globalThis);

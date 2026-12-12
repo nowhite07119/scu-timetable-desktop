@@ -37,6 +37,7 @@ async function setup(disk = { missing: true }) {
     return elements.get(id);
   };
   const calls = { writes: 0, ocr: 0, school: 0 };
+  const storage = new Map();
   const api = {
     loadData: async () => disk, saveData: async () => { calls.writes++; return { ok: true }; },
     openSchoolWindow: async () => { calls.school++; throw new Error("offline"); },
@@ -48,7 +49,11 @@ async function setup(disk = { missing: true }) {
       getElementById: get, createElement: element, querySelectorAll: () => [], querySelector: () => null,
       addEventListener: (event, fn) => { documentListeners[event] = fn; }, documentElement: element(), body: element(),
     },
-    window: { kebiaoAPI: api, addEventListener() {} }, localStorage: { getItem: () => null, setItem() {} },
+    window: { kebiaoAPI: api, addEventListener() {} }, localStorage: {
+      getItem: key => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, String(value)),
+      removeItem: key => storage.delete(key),
+    },
     KebiaoHistory: history, KebiaoImportCore: core, setTimeout() {}, clearTimeout() {}, confirm: () => true,
   });
   await vm.runInContext(source, context);
@@ -109,4 +114,72 @@ test("week shortcuts work outside controls and leave input navigation alone", as
   keydown({ key: "ArrowLeft", target: { tagName: "INPUT" }, preventDefault: () => prevented++ });
   assert.equal(get("weekSelect").value, 2);
   assert.equal(prevented, 0);
+});
+
+test("sync checks show a readable summary and compare complete file fingerprints", async () => {
+  const { get, api, calls } = await setup();
+  const check = get("btnSyncCheck");
+  const info = get("syncFileInfo");
+  const details = get("syncFileDetails");
+  const detailText = get("syncFileDetailText");
+  const fingerprint = "a".repeat(64);
+  const metadata = { size: 100, termCount: 2, lessonCount: 3, fingerprint, modifiedAt: "2026-12-10T00:00:00Z" };
+  api.chooseSyncFolder = async () => ({ ok: true, path: "test-folder" });
+  api.syncRead = async () => ({ ok: true, metadata });
+  assert.equal(details.hidden, true);
+  await get("btnSyncChoose").click();
+  await check.click();
+  assert.match(info.textContent, /首次检查/);
+  assert.match(info.textContent, /2 个学期，3 条课程/);
+  assert.doesNotMatch(info.textContent, /指纹|内容摘要/);
+  assert.equal(details.hidden, false);
+  assert.match(detailText.textContent, /aaaaaaaaaaaa…aaaaaa/);
+  assert.ok(!detailText.textContent.includes(fingerprint));
+  metadata.modifiedAt = "2026-12-11T00:00:00Z";
+  await check.click();
+  assert.match(info.textContent, /文件未变化/);
+  metadata.fingerprint = "a".repeat(20) + "b" + "a".repeat(43);
+  await check.click();
+  assert.match(info.textContent, /检测到文件变化/);
+  assert.equal(calls.writes, 0);
+});
+
+test("sync problems, folder changes and clearing do not show stale file summaries", async () => {
+  const { get, api, calls } = await setup();
+  let folder = "test-folder";
+  const metadata = { termCount: 1, lessonCount: 3, size: 100, fingerprint: "a".repeat(64) };
+  api.chooseSyncFolder = async () => ({ ok: true, path: folder });
+  api.syncRead = async () => ({ ok: true, metadata });
+  const choose = get("btnSyncChoose");
+  const check = get("btnSyncCheck");
+  const info = get("syncFileInfo");
+  const details = get("syncFileDetails");
+  await choose.click();
+  await check.click();
+  details.open = true;
+  api.syncRead = async () => ({ ok: false, code: "missing", error: "未找到，请先导出。" });
+  await check.click();
+  assert.match(info.textContent, /未找到同步文件/);
+  assert.match(get("syncStatus").textContent, /请先导出/);
+  assert.equal(details.hidden, true);
+  assert.equal(details.open, false);
+  api.syncRead = async () => { throw new Error("offline"); };
+  await check.click();
+  assert.match(info.textContent, /检查失败/);
+  api.syncRead = async () => ({ ok: true, metadata });
+  await check.click();
+  folder = "another-folder";
+  await choose.click();
+  assert.match(info.textContent, /尚未检查/);
+  await check.click();
+  assert.match(info.textContent, /首次检查/);
+  let finishRead;
+  api.syncRead = () => new Promise(resolve => { finishRead = resolve; });
+  const pending = check.click();
+  get("btnSyncClear").click();
+  finishRead({ ok: true, metadata });
+  await pending;
+  assert.match(info.textContent, /尚未检查/);
+  assert.equal(details.hidden, true);
+  assert.equal(calls.writes, 0);
 });
